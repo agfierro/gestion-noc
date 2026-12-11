@@ -432,24 +432,28 @@ NOC.Informes=(()=>{
     NOC.App.showProgress("Generando informe…",`${cliente} · ${etiqueta}`);
 
     try{
-      let qDocs=NOC.API.db().from(tablaDocs)
-        .select(esFactura
-          ?"id,numero,fecha,base_imponible,iva,recargo,total"
-          :"id,numero,fecha,estado,base_imponible,iva,recargo,total")
-        .eq("cliente_id",clienteId).gte("fecha",desde).lte("fecha",hasta)
-        .order("fecha",{ascending:true}).order("numero",{ascending:true});
-      if(!esFactura)qDocs=qDocs.neq("estado","Cancelada");
-      const {data:docs,error:docsError}=await qDocs;
-      if(docsError)throw docsError;
-
-      const ids=(docs||[]).map(d=>d.id);
-      let lineas=[];
-      if(ids.length){
-        const {data,error}=await NOC.API.db().from(tablaLineas)
-          .select(`id,${fk},articulo_id,descripcion,precio_unitario,cantidad,descuento,tallaje,orden,es_envio`)
-          .in(fk,ids).eq("es_envio",false).order("orden",{ascending:true});
+      const docs=[];
+      for(let offset=0;;offset+=500){
+        let qDocs=NOC.API.db().from(tablaDocs).select(esFactura
+          ?"id,numero,fecha,fecha_operacion,fecha_expedicion,base_imponible,iva,recargo,total"
+          :"id,numero,fecha,estado,base_imponible,iva,recargo,total").eq("cliente_id",clienteId);
+        if(esFactura)qDocs=qDocs.or(`and(fecha_operacion.gte.${desde},fecha_operacion.lte.${hasta}),and(fecha_operacion.is.null,fecha.gte.${desde},fecha.lte.${hasta})`);
+        else qDocs=qDocs.gte("fecha",desde).lte("fecha",hasta).neq("estado","Cancelada");
+        const {data,error}=await qDocs.order("id",{ascending:true}).range(offset,offset+499);
         if(error)throw error;
-        lineas=data||[];
+        docs.push(...(data||[]).map(d=>esFactura?({...d,fecha:d.fecha_operacion||d.fecha}):d));
+        if((data||[]).length<500)break;
+      }
+      docs.sort((a,b)=>String(a.fecha).localeCompare(String(b.fecha))||String(a.numero).localeCompare(String(b.numero)));
+      const ids=docs.map(d=>d.id),lineas=[];
+      for(let i=0;i<ids.length;i+=100){
+        for(let offset=0;;offset+=500){
+          const {data,error}=await NOC.API.db().from(tablaLineas)
+            .select(`id,${fk},articulo_id,descripcion,precio_unitario,cantidad,descuento,tallaje,orden,es_envio`)
+            .in(fk,ids.slice(i,i+100)).eq("es_envio",false).order("id",{ascending:true}).range(offset,offset+499);
+          if(error)throw error;
+          lineas.push(...(data||[]));if((data||[]).length<500)break;
+        }
       }
 
       const docsMap=new Map((docs||[]).map(d=>[String(d.id),d]));
@@ -1078,18 +1082,23 @@ NOC.Informes=(()=>{
   async function drawFiscal3000Filters(){
     let anos=[];
     try{
-      const {data,error}=await NOC.API.db().from("facturas").select("fecha").order("fecha",{ascending:false});
-      if(error)throw error;
-      anos=[...new Set((data||[]).map(r=>String(r.fecha||"").slice(0,4)).filter(Boolean))];
-    }catch(e){}
+      const years=new Set();
+      for(let offset=0;;offset+=500){
+        const {data,error}=await NOC.API.db().from("facturas").select("id,fecha,fecha_operacion,fecha_expedicion").order("id",{ascending:true}).range(offset,offset+499);
+        if(error)throw error;
+        for(const r of data||[])for(const d of [r.fecha_operacion||r.fecha,r.fecha_expedicion||r.fecha])if(d)years.add(String(d).slice(0,4));
+        if((data||[]).length<500)break;
+      }
+      anos=[...years].sort().reverse();
+    }catch(e){NOC.App.alertMessage("Error al consultar ejercicios",String(e.message||e),"error");return;}
     if(!anos.length)anos=[String(new Date().getFullYear())];
     document.getElementById("reportFilters").innerHTML=`
       <h2>Informe Modelo 347 · Operaciones con terceros</h2>
-      <p class="muted">Muestra las tiendas cuyo total anual facturado supera 3.005,06 € (impuestos incluidos), con desglose por trimestre y detalle de facturas.</p>
+      <p class="muted">Muestra las tiendas cuyo total anual facturado supera 3.005,06 € (impuestos incluidos), con desglose por trimestre y detalle de facturas. La fecha de operación permite conciliar con Facturas; verifica el criterio fiscal antes de declarar.</p>
       <form class="form-grid" onsubmit="event.preventDefault();NOC.Informes.generarFiscal3000()">
         <div class="field f3"><label>Año</label><select id="fiscal3000Year">${anos.map(y=>`<option value="${y}">${y}</option>`).join("")}</select></div>
         <div class="field f3"><label>Umbral anual</label><input type="text" value="3.005,06 € · Total con impuestos" disabled></div>
-        <div class="f6 toolbar" style="align-items:end"><div></div><button class="btn btn-primary" type="submit">Generar informe 347</button></div>
+        <div class="field f3"><label>Fecha de referencia</label><select id="fiscal3000Fecha"><option value="fecha_operacion">Fecha de operación (conciliación)</option><option value="fecha_expedicion">Fecha de expedición</option></select></div><div class="f3 toolbar" style="align-items:end"><button class="btn btn-primary" type="submit">Generar informe 347</button></div>
       </form>`;
   }
 
@@ -1098,11 +1107,18 @@ NOC.Informes=(()=>{
     const minimo=3005.06,desde=`${year}-01-01`,hasta=`${year}-12-31`;
     NOC.App.showProgress("Generando informe 347…",`Operaciones con terceros · ${year}`);
     try{
-      const {data,error}=await NOC.API.db().from("facturas")
-        .select("id,numero,fecha,cliente_id,base_imponible,iva,recargo,total,clientes(nombre_tienda,nombre,apellidos,dni_cif,localidad_facturacion,provincia_facturacion)")
-        .gte("fecha",desde).lte("fecha",hasta)
-        .order("fecha",{ascending:true}).order("numero",{ascending:true});
-      if(error)throw error;
+      const campo=document.getElementById("fiscal3000Fecha").value==="fecha_expedicion"?"fecha_expedicion":"fecha_operacion";
+      const filtro=`and(${campo}.gte.${desde},${campo}.lte.${hasta}),and(${campo}.is.null,fecha.gte.${desde},fecha.lte.${hasta})`;
+      const data=[];
+      for(let offset=0;;offset+=500){
+        const {data:page,error}=await NOC.API.db().from("facturas")
+          .select("id,numero,fecha,fecha_operacion,fecha_expedicion,cliente_id,base_imponible,iva,recargo,total,clientes(nombre_tienda,nombre,apellidos,dni_cif,localidad_facturacion,provincia_facturacion)")
+          .or(filtro).order("id",{ascending:true}).range(offset,offset+499);
+        if(error)throw error;
+        data.push(...(page||[]).map(r=>({...r,fecha:r[campo]||r.fecha})));
+        if((page||[]).length<500)break;
+      }
+      data.sort((a,b)=>String(a.fecha).localeCompare(String(b.fecha))||String(a.numero).localeCompare(String(b.numero)));
       const map=new Map();
       (data||[]).filter(r=>String(r.clientes?.nombre_tienda||"").trim().toLocaleLowerCase("es")!=="particular").forEach(r=>{
         const key=r.cliente_id||r.clientes?.dni_cif||r.clientes?.nombre_tienda;
@@ -1118,7 +1134,7 @@ NOC.Informes=(()=>{
         tr.base+=f.base;tr.iva+=f.iva;tr.re+=f.re;tr.total+=f.total;tr.facturas.push(f);
       });
       currentRows=[...map.values()].filter(r=>Math.abs(Number(r.total||0))>minimo).sort((a,b)=>b.total-a.total);
-      currentCriteria={report:"fiscal3000",year,minimo,orden:"total",dir:"desc"};
+      currentCriteria={report:"fiscal3000",year,minimo,campo,orden:"total",dir:"desc"};
       NOC.App.hideProgress(); drawFiscal3000Result();
     }catch(e){
       NOC.App.hideProgress();
