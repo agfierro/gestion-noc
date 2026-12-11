@@ -30,7 +30,7 @@ NOC.Gastos=(()=>{
   async function loadAll(){
     const result=[],pageSize=1000;
     for(let from=0;from<100000;from+=pageSize){
-      const {data,error}=await NOC.API.db().from("gastos").select("*").order("fecha",{ascending:false}).range(from,from+pageSize-1);
+      const {data,error}=await NOC.API.db().from("gastos").select("*").order("fecha",{ascending:false}).order("id",{ascending:true}).range(from,from+pageSize-1);
       if(error)throw error;
       result.push(...(data||[]));
       if(!data||data.length<pageSize)break;

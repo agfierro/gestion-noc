@@ -12,7 +12,7 @@ NOC.DashboardInteractivo=(()=>{
  const yq=(y,q)=>`${y}-${q}`;
  const fechaFactura=r=>r.fecha_operacion||r.fecha;
  async function all(table,fields='*'){
-  const output=[];for(let start=0;start<100000;start+=1000){const {data:part,error}=await NOC.API.db().from(table).select(fields).range(start,start+999);if(error)throw error;output.push(...(part||[]));if(!part||part.length<1000)break;}return output;
+  const output=[];for(let start=0;;start+=1000){const {data:part,error}=await NOC.API.db().from(table).select(fields).order("id",{ascending:true}).range(start,start+999);if(error)throw error;output.push(...(part||[]));if(!part||part.length<1000)break;}return output;
  }
  async function render(){
   const t=++token,root=document.getElementById('viewContainer');

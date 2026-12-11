@@ -8,7 +8,7 @@ NOC.Dashboard=(()=>{
   async function all(table,select="*"){
     const out=[]; let from=0; const size=1000;
     while(true){
-      const {data,error}=await NOC.API.db().from(table).select(select).range(from,from+size-1);
+      const {data,error}=await NOC.API.db().from(table).select(select).order("id",{ascending:true}).range(from,from+size-1);
       if(error)throw error;
       out.push(...(data||[]));
       if(!data||data.length<size)break;

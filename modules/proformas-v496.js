@@ -52,8 +52,7 @@ NOC.Proformas=(()=>{
    // Solo consultar facturas relacionadas con las proformas visibles, evitando el histórico completo.
    const invoices=[];
    for(let i=0;i<ids.length;i+=200){
-     const {data,error}=await NOC.API.db().from("facturas").select("id,numero,proforma_id").in("proforma_id",ids.slice(i,i+200));
-     if(error)throw error;
+     const data=await fetchAllPages(()=>NOC.API.db().from("facturas").select("id,numero,proforma_id").in("proforma_id",ids.slice(i,i+200)).order("id"));
      invoices.push(...(data||[]));
    }
    if(pfLoading!==token)return;
@@ -399,7 +398,7 @@ NOC.Proformas=(()=>{
    const numeroVisible=id?"":await proximoNumeroProformaVisible();
    const [clientes,envios]=await Promise.all([NOC.API.list("clientes",{order:"nombre_tienda",ascending:true}),NOC.API.list("tipos_envio",{eq:{activo:true},order:"orden",ascending:true})]);
    let p={fecha:NOC.App.today(),forma_pago:"Transferencia",estado:"Enviada",envio_cantidad:1},lines=[];
-   if(id){p=await NOC.API.one("proformas",id);const {data,error}=await NOC.API.db().from("lineas_proforma").select("*").eq("proforma_id",id).order("orden",{ascending:true});if(error)throw error;lines=(data||[]).filter(x=>!x.es_envio)}
+   if(id){p=await NOC.API.one("proformas",id);const data=await NOC.API.pages(()=>NOC.API.db().from("lineas_proforma").select("*").eq("proforma_id",id).order("orden",{ascending:true}).order("id"));lines=(data||[]).filter(x=>!x.es_envio)}
    const pred=envios.find(e=>e.predeterminado);
    NOC.App.modal(`<div class="modal-head"><strong>${id?"Editar proforma":`Nueva proforma <span style="margin-left:10px;font-weight:800;letter-spacing:.04em">${NOC.App.esc(numeroVisible)}</span>`}</strong><button class="icon-btn" onclick="NOC.App.closeModal()">×</button></div><div class="modal-body">
    <form id="pfForm" class="form-grid">
@@ -801,7 +800,7 @@ function taxFor(c){
  async function ver(id){
   const {data:p,error}=await NOC.API.db().from("proformas").select("*, clientes(*)").eq("id",id).single();
   if(error)throw error;
-  const {data:ls,error:e2}=await NOC.API.db().from("lineas_proforma").select("*").eq("proforma_id",id).order("orden");
+  const ls=await NOC.API.pages(()=>NOC.API.db().from("lineas_proforma").select("*").eq("proforma_id",id).order("orden").order("id"));const e2=null;
   if(e2)throw e2;
   const config=await NOC.Documentos.getConfig();
   const html=NOC.Documentos.render({tipo:"PROFORMA",doc:p,lineas:ls||[],config});

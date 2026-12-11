@@ -368,7 +368,7 @@ NOC.Informes=(()=>{
           </select>
         </div>
         <div class="field f6"><label>Origen de venta (selección acumulable)</label><input type="hidden" id="ventasOrigen" value="todos"><div id="ventasOrigenBotones" role="group" aria-label="Origen de venta" style="display:flex;flex-wrap:wrap;gap:6px"></div></div>
-        <div class="field f3"><label>Fecha para el informe</label><select id="ventasFecha"><option value="operacion">Fecha de operación</option><option value="expedicion">Fecha de expedición</option></select></div>
+        <div class="field f3"><label>Fecha para el informe</label><select id="ventasFecha"><option value="operacion">Fecha operación (proforma)</option><option value="expedicion">Fecha expedición (factura)</option></select></div>
         <div class="field f3"><label>Fecha inicio</label><input id="ventasDesde" type="date" required value="${firstOfMonth()}"></div>
         <div class="field f3"><label>Fecha fin</label><input id="ventasHasta" type="date" required value="${isoToday()}"></div>
         <div class="f3 toolbar" style="align-items:end"><div></div><button class="btn btn-primary" type="submit">Generar informe</button></div>
@@ -650,7 +650,7 @@ NOC.Informes=(()=>{
     const [clientes,proformas,facturas]=await Promise.all([
       NOC.API.list("clientes",{order:"nombre_tienda",ascending:true}),
       NOC.API.list("proformas",{select:"id,numero,fecha,cliente_id,estado"}),
-      NOC.API.list("facturas",{select:"id,numero,fecha,cliente_id"})
+      NOC.API.list("facturas",{select:"id,numero,fecha,fecha_operacion,cliente_id"})
     ]);
 
     const pMap=new Map(),fMap=new Map();
@@ -662,7 +662,7 @@ NOC.Informes=(()=>{
     for(const f of facturas){
       if(!f.cliente_id)continue;
       if(!fMap.has(f.cliente_id))fMap.set(f.cliente_id,[]);
-      fMap.get(f.cliente_id).push(f);
+      fMap.get(f.cliente_id).push({...f,fecha:f.fecha_operacion||f.fecha});
     }
 
     return clientes.map(c=>{
@@ -991,6 +991,7 @@ NOC.Informes=(()=>{
 
     NOC.App.showProgress("Generando informe…","Proformas");
     try{
+      const data=await NOC.API.pages(()=>{
       let q=NOC.API.db().from("proformas")
         .select("id,numero,fecha,estado,forma_pago,base_imponible,iva,recargo,total,cliente_id,clientes(nombre_tienda,comercial),facturas(numero)");
       if(tienda)q=q.eq("cliente_id",tienda);
@@ -1007,8 +1008,8 @@ NOC.Informes=(()=>{
       if(min!==null)q=q.gte("total",min);
       if(max!==null)q=q.lte("total",max);
 
-      const {data,error}=await q;
-      if(error)throw error;
+      return q.order("id",{ascending:true});
+      });
       currentRows=proformaSortRows(data||[],orden,dir);
       currentCriteria={
         report:"proformas",tienda,desde,hasta,numDesde,numHasta,estado,pago,re,iva,min,max,
@@ -1098,7 +1099,7 @@ NOC.Informes=(()=>{
       <form class="form-grid" onsubmit="event.preventDefault();NOC.Informes.generarFiscal3000()">
         <div class="field f3"><label>Año</label><select id="fiscal3000Year">${anos.map(y=>`<option value="${y}">${y}</option>`).join("")}</select></div>
         <div class="field f3"><label>Umbral anual</label><input type="text" value="3.005,06 € · Total con impuestos" disabled></div>
-        <div class="field f3"><label>Fecha de referencia</label><select id="fiscal3000Fecha"><option value="fecha_operacion">Fecha de operación (conciliación)</option><option value="fecha_expedicion">Fecha de expedición</option></select></div><div class="f3 toolbar" style="align-items:end"><button class="btn btn-primary" type="submit">Generar informe 347</button></div>
+        <div class="field f3"><label>Fecha de referencia</label><select id="fiscal3000Fecha"><option value="fecha_operacion">Fecha operación (proforma)</option><option value="fecha_expedicion">Fecha expedición (factura)</option></select></div><div class="f3 toolbar" style="align-items:end"><button class="btn btn-primary" type="submit">Generar informe 347</button></div>
       </form>`;
   }
 
@@ -1356,7 +1357,7 @@ NOC.Informes=(()=>{
       // 1) Catálogo completo para poder recuperar líneas antiguas importadas
       //    que no tienen articulo_id pero sí conservan la descripción.
       const catalogo=[];
-      for(let offset=0;offset<100000;offset+=500){
+      for(let offset=0;;offset+=500){
         const {data:page,error}=await NOC.API.db().from("articulos")
           .select("id,nombre_producto,sku,fabrica,tipo_articulo,tipo_prenda")
           .order("id",{ascending:true}).range(offset,offset+499);
@@ -1382,7 +1383,7 @@ NOC.Informes=(()=>{
       // No limitar a las primeras 1.000 filas devueltas por PostgREST.
       const data=[];
       const pageSize=500;
-      if(selected.includes("mayorista"))for(let offset=0;offset<1000000;offset+=pageSize){
+      if(selected.includes("mayorista"))for(let offset=0;;offset+=pageSize){
         let q=NOC.API.db().from("lineas_proforma")
           .select("id,proforma_id,articulo_id,descripcion,cantidad,precio_unitario,descuento,es_envio,proformas!inner(fecha,numero,estado,cliente_id,clientes(nombre_tienda,nombre,apellidos))")
           .eq("es_envio",false)
@@ -1938,7 +1939,7 @@ NOC.Informes=(()=>{
       // Solo si falta fecha_operacion usamos fecha original como alternativa.
       // No filtramos por facturas.fecha en Supabase: puede ser fecha de importación.
       let data=[];
-      for(let offset=0;offset<100000;offset+=1000){
+      for(let offset=0;;offset+=1000){
         let q=NOC.API.db().from(tabla)
           .select(tipo==="facturado"
             ?"id,numero,fecha,fecha_operacion,proforma_id,base_imponible,iva,recargo,total,clientes!inner(nombre_tienda,comercial)"
@@ -1966,10 +1967,12 @@ NOC.Informes=(()=>{
       const envioPorDocumento=new Map();
       if(!incluirEnvio&&(data||[]).length&&tipo==="facturado"){
         const ids=(data||[]).map(r=>r.id);
-        const {data:lineasEnvio,error:envioError}=await NOC.API.db().from("lineas_factura")
-          .select("factura_id,precio_unitario,cantidad,descuento,es_envio")
-          .in("factura_id",ids).eq("es_envio",true);
-        if(envioError)throw envioError;
+        const lineasEnvio=[];
+        for(let i=0;i<ids.length;i+=100){
+          lineasEnvio.push(...await NOC.API.pages(()=>NOC.API.db().from("lineas_factura")
+            .select("factura_id,precio_unitario,cantidad,descuento,es_envio")
+            .in("factura_id",ids.slice(i,i+100)).eq("es_envio",true).order("id",{ascending:true})));
+        }
         (lineasEnvio||[]).forEach(l=>{
           const neto=Number(l.precio_unitario||0)*Number(l.cantidad||0)*(1-Number(l.descuento||0)/100);
           const id=String(l.factura_id);
@@ -2087,7 +2090,7 @@ NOC.Informes=(()=>{
       const selected=origen==="todos"?allowed:origen.split(",").filter(x=>allowed.includes(x));
       const unknown=tipo==="mayorista"?[]:data.filter(r=>origenVenta(r)==="sin_origen");
       const rows=data.filter(r=>selected.includes(origenVenta(r)));
-      currentCriteria={report:"ventas",tipo,tipoEtiqueta:etiquetas[tipo],origen,origenEtiqueta:origen==="todos"?"Todos los orígenes":selected.map(etiquetaOrigen).join(" + "),sinOrigen:unknown.map(r=>({numero:r.numero,total:r.total})),fechaCampo,fechaEtiqueta:fechaCampo==="expedicion"?"Fecha de expedición":"Fecha de operación",desde,hasta,orden:"fecha",dir:"asc"};
+      currentCriteria={report:"ventas",tipo,tipoEtiqueta:etiquetas[tipo],origen,origenEtiqueta:origen==="todos"?"Todos los orígenes":selected.map(etiquetaOrigen).join(" + "),sinOrigen:unknown.map(r=>({numero:r.numero,total:r.total})),fechaCampo,fechaEtiqueta:fechaCampo==="expedicion"?"Fecha expedición (factura)":"Fecha operación (proforma)",desde,hasta,orden:"fecha",dir:"asc"};
       currentRows=rows.sort((a,b)=>(fechaVentas(a)||"").localeCompare(fechaVentas(b)||"")||String(a.numero||"").localeCompare(String(b.numero||""),"es",{numeric:true}));
       NOC.App.hideProgress();
       drawVentasResult();
@@ -2335,7 +2338,7 @@ NOC.Informes=(()=>{
     const t=totals(currentRows);
 
     if(currentCriteria.report==="ventas"){
-      const headers=[currentCriteria.fechaEtiqueta||"Fecha","Fecha operación","Fecha expedición","Origen","Num Factura","Cliente","Localidad","Base","IVA","RE","Total","Num Prof","Tienda"];
+      const headers=[currentCriteria.fechaEtiqueta||"Fecha","Fecha operación (proforma)","Fecha expedición (factura)","Origen","Num Factura","Cliente","Localidad","Base","IVA","RE","Total","Num Prof","Tienda"];
       const lines=[headers.map(csvCell).join(";")];
       currentRows.forEach(r=>lines.push([
         dateEs(fechaVentas(r)),dateEs(r.fecha_operacion||r.fecha),dateEs(r.fecha_expedicion||r.fecha),etiquetaOrigen(origenVenta(r)),r.numero,clienteNombre(r.clientes,r),clienteLocalidad(r.clientes,r),

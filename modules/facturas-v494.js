@@ -11,7 +11,7 @@ NOC.Facturas=(()=>{
  let ventaClientes=[];
  let pdfRange={mode:"fecha",fechaDesde:"",fechaHasta:"",numeroDesde:"",numeroHasta:""};
  const dateEs=v=>{if(!v)return"";const [y,m,d]=String(v).split("-");return `${d}/${m}/${y}`};
- const value=(r,k)=>({numero:r.numero||"",fecha:r.fecha_operacion||r.fecha||"",fecha_operacion:r.fecha_operacion||r.fecha||"",cliente:r.cliente_nombre_tienda||r.clientes?.nombre_tienda||"",
+ const value=(r,k)=>({numero:r.numero||"",fecha:r.fecha_expedicion||r.fecha||"",fecha_operacion:r.fecha_operacion||r.fecha||"",cliente:r.cliente_nombre_tienda||r.clientes?.nombre_tienda||"",
    base:Number(r.base_imponible||0),iva:Number(r.iva||0),recargo:Number(r.recargo||0),
    total:Number(r.total||0),pago:r.forma_pago||"",proforma:r.proformas?.numero||""})[k];
  function compare(a,b){const va=value(a,sort.key),vb=value(b,sort.key);let c=(typeof va==="number"||typeof vb==="number")?Number(va||0)-Number(vb||0):String(va??"").localeCompare(String(vb??""),"es",{numeric:true,sensitivity:"base"});return sort.dir==="asc"?c:-c}
@@ -44,7 +44,7 @@ NOC.Facturas=(()=>{
  function pdfRows(){
    if(pdfRange.mode==="fecha"){
      if(!pdfRange.fechaDesde&&!pdfRange.fechaHasta)return[];
-     return [...rows].filter(r=>(!pdfRange.fechaDesde||String(r.fecha_operacion||r.fecha)>=pdfRange.fechaDesde)&&(!pdfRange.fechaHasta||String(r.fecha_operacion||r.fecha)<=pdfRange.fechaHasta)).sort((a,b)=>String(a.fecha_operacion||a.fecha||"").localeCompare(String(b.fecha_operacion||b.fecha||""))||numeroOrden(a,b));
+     return [...rows].filter(r=>(!pdfRange.fechaDesde||fechaBusqueda(r)>=pdfRange.fechaDesde)&&(!pdfRange.fechaHasta||fechaBusqueda(r)<=pdfRange.fechaHasta)).sort((a,b)=>fechaBusqueda(a).localeCompare(fechaBusqueda(b))||numeroOrden(a,b));
    }
    if(!pdfRange.numeroDesde&&!pdfRange.numeroHasta)return[];
    const all=facturasPorNumero();
@@ -73,7 +73,7 @@ NOC.Facturas=(()=>{
    const years=yearsAvailable();
    const selectedYears=filters.anios||[];
    return `<div class="invoice-filter-wrap"><div class="invoice-year-bar"><span class="invoice-year-label">AÑO</span>${years.map(y=>`<button type="button" class="invoice-year-btn ${selectedYears.includes(y)?"active":""}" aria-pressed="${selectedYears.includes(y)}" onclick="NOC.Facturas.toggleYear('${y}')">${y}</button>`).join("")}<button type="button" class="invoice-year-btn ${loadedInvoiceYears.length===invoiceYears().length?"active":""}" onclick="NOC.Facturas.clearYears()">Cargar todos</button></div><div class="modern-filter-card invoice-main-filters">
-     <div class="modern-filter-field"><label>Buscar por fecha de</label><select onchange="NOC.Facturas.setFilter('fechaTipo',this.value)"><option value="operacion" ${filters.fechaTipo==="operacion"?"selected":""}>Fecha de operación</option><option value="expedicion" ${filters.fechaTipo==="expedicion"?"selected":""}>Fecha de expedición</option></select></div>
+     <div class="modern-filter-field"><label>Buscar por fecha de</label><select onchange="NOC.Facturas.setFilter('fechaTipo',this.value)"><option value="operacion" ${filters.fechaTipo==="operacion"?"selected":""}>Fecha operación (proforma)</option><option value="expedicion" ${filters.fechaTipo==="expedicion"?"selected":""}>Fecha expedición (factura)</option></select></div>
      <div class="modern-filter-field"><label>Desde</label><input id="invoiceFilterDesde" type="date" value="${esc(filters.desde)}" onchange="NOC.Facturas.setFilter('desde',this.value)"></div>
      <div class="modern-filter-field"><label>Hasta</label><input id="invoiceFilterHasta" type="date" value="${esc(filters.hasta)}" onchange="NOC.Facturas.setFilter('hasta',this.value)"></div>
      <div class="modern-filter-field"><label>Pago</label><details class="noc-multi-filter" style="position:relative;min-width:150px"><summary style="cursor:pointer;list-style:none;border:1px solid #d7dbe2;border-radius:8px;padding:9px 34px 9px 11px;background:#fff;white-space:nowrap;position:relative">${esc(!filters.pagos.length?"Todos":filters.pagos.length===1?filters.pagos[0]:`${filters.pagos.length} seleccionados`)}<span style="position:absolute;right:11px">⌄</span></summary><div style="position:absolute;z-index:30;top:calc(100% + 5px);left:0;min-width:190px;background:#fff;border:1px solid #d7dbe2;border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.14);padding:8px">${pagos.map(x=>`<label style="display:flex;align-items:center;gap:8px;padding:7px 5px;cursor:pointer"><input type="checkbox" ${filters.pagos.includes(x)?"checked":""} onchange="NOC.Facturas.togglePagoFilter('${String(x).replace(/'/g,"\\'")}',this.checked)"><span>${esc(x)}</span></label>`).join("")}</div></details></div>
@@ -84,7 +84,7 @@ NOC.Facturas=(()=>{
  function setFilter(k,v){
    if(!Object.prototype.hasOwnProperty.call(filters,k))return;
    filters[k]=v||"";
-   if(k==="fechaTipo" && v==="expedicion"){loadInvoiceYears(invoiceYears()).catch(e=>NOC.App.toast(e.message));return;}
+   if(k==="fechaTipo"){selectedIds.clear();pdfRange.fechaDesde="";pdfRange.fechaHasta="";loadInvoiceYears(filters.anios.length?filters.anios:[invoiceYear]).catch(e=>NOC.App.toast(e.message));return;}
    draw();
  }
  function togglePagoFilter(value,checked){
@@ -103,7 +103,7 @@ NOC.Facturas=(()=>{
    const count=selectedIds.size;
    const esc=NOC.App.esc;
    return `<div class="modern-filter-card invoice-pdf-card" style="margin-bottom:18px;align-items:end">
-     <div class="modern-filter-field"><label>Generación masiva PDF</label><select id="invoicePdfMode" onchange="NOC.Facturas.pdfMode(this.value)"><option value="fecha" ${pdfRange.mode==="fecha"?"selected":""}>Por fecha</option><option value="numero" ${pdfRange.mode==="numero"?"selected":""}>Por numeración</option></select></div>
+     <div class="modern-filter-field"><label>Generación masiva PDF</label><select id="invoicePdfMode" onchange="NOC.Facturas.pdfMode(this.value)"><option value="fecha" ${pdfRange.mode==="fecha"?"selected":""}>Por fecha seleccionada arriba</option><option value="numero" ${pdfRange.mode==="numero"?"selected":""}>Por numeración</option></select></div>
      <div class="modern-filter-field invoice-pdf-date" style="${pdfRange.mode==="fecha"?"":"display:none"}"><label>Desde</label><input type="date" value="${esc(pdfRange.fechaDesde)}" onchange="NOC.Facturas.pdfField('fechaDesde',this.value)"></div>
      <div class="modern-filter-field invoice-pdf-date" style="${pdfRange.mode==="fecha"?"":"display:none"}"><label>Hasta</label><input type="date" value="${esc(pdfRange.fechaHasta)}" onchange="NOC.Facturas.pdfField('fechaHasta',this.value)"></div>
      <div class="modern-filter-field invoice-pdf-num" style="${pdfRange.mode==="numero"?"":"display:none"}"><label>Desde</label><select onchange="NOC.Facturas.pdfField('numeroDesde',this.value)"><option value="">Seleccionar…</option>${nums.map(r=>`<option value="${esc(r.numero)}" ${pdfRange.numeroDesde===r.numero?"selected":""}>${esc(r.numero)}</option>`).join("")}</select></div>
@@ -112,20 +112,22 @@ NOC.Facturas=(()=>{
      <button id="invoicePdfBtn" class="btn btn-primary" ${count?"":"disabled"} onclick="NOC.Facturas.generarPdfZip()">Generar ZIP de PDF</button>
    </div>`;
  }
- async function fetchInvoiceYear(year,force=false){
-   if(!force&&invoiceCache.has(year)&&Date.now()-(invoiceCacheAt.get(year)||0)<60000)return invoiceCache.get(year);
+ async function fetchInvoiceYear(year,force=false,mode=filters.fechaTipo){
+   const campo=mode==="expedicion"?"fecha_expedicion":"fecha_operacion";
+   const key=campo+":"+year;
+   if(!force&&invoiceCache.has(key)&&Date.now()-(invoiceCacheAt.get(key)||0)<60000)return invoiceCache.get(key);
    const todas=[];const size=500;
    for(let inicio=0;;inicio+=size){
      const {data,error}=await NOC.API.db().from("facturas")
        .select("*, clientes(nombre_tienda), proformas(id,numero,fecha)")
-       .or(`and(fecha_operacion.gte.${year}-01-01,fecha_operacion.lt.${Number(year)+1}-01-01),and(fecha_operacion.is.null,fecha.gte.${year}-01-01,fecha.lt.${Number(year)+1}-01-01)`)
+       .or(`and(${campo}.gte.${year}-01-01,${campo}.lt.${Number(year)+1}-01-01),and(${campo}.is.null,fecha.gte.${year}-01-01,fecha.lt.${Number(year)+1}-01-01)`)
        .order("created_at",{ascending:false}).order("id",{ascending:false})
        .range(inicio,inicio+size-1);
      if(error)throw error;
      const bloque=data||[];todas.push(...bloque);
      if(bloque.length<size)break;
    }
-   invoiceCache.set(year,todas);invoiceCacheAt.set(year,Date.now());return todas;
+   invoiceCache.set(key,todas);invoiceCacheAt.set(key,Date.now());return todas;
  }
  let invoiceLoadToken=null;
  async function loadInvoiceYears(years,force=false){
@@ -155,7 +157,7 @@ NOC.Facturas=(()=>{
    ${pdfPanel()}
    <div class="modern-table-card"><div class="table-wrap modern-table-wrap"><table class="modern-data-table invoice-table"><thead><tr>
    <th class="modern-check-col"><input id="invoiceCheckAll" class="modern-check" type="checkbox" onchange="NOC.Facturas.toggleAllVisible(this.checked)"></th>
-   ${head("numero","Nº")}${head("fecha","Fecha expedición")}${head("fecha_operacion","Fecha operación")}${head("cliente","Tienda")}${head("base","Base","num")}${head("iva","IVA","num")}${head("recargo","RE","num")}${head("total","Total","num")}${head("pago","Pago")}${head("proforma","Proforma")}<th>Acciones</th>
+   ${head("numero","Nº")}${head("fecha","Fecha expedición (factura)")}${head("fecha_operacion","Fecha operación (proforma)")}${head("cliente","Tienda")}${head("base","Base","num")}${head("iva","IVA","num")}${head("recargo","RE","num")}${head("total","Total","num")}${head("pago","Pago")}${head("proforma","Proforma")}<th>Acciones</th>
    </tr></thead><tbody>${rr.map(r=>`<tr><td class="modern-check-col"><input class="modern-check invoice-row-check" data-id="${r.id}" type="checkbox" ${selectedIds.has(r.id)?"checked":""} onchange="NOC.Facturas.toggle('${r.id}',this.checked)"></td><td><strong>${NOC.App.esc(r.numero)}</strong></td><td>${dateEs(r.fecha_expedicion||r.fecha)}</td><td>${dateEs(r.fecha_operacion||r.fecha)}</td><td>${NOC.App.esc(r.cliente_nombre_tienda||r.clientes?.nombre_tienda||"")}</td><td class="num">${NOC.App.money(r.base_imponible)}</td><td class="num">${NOC.App.money(r.iva)}</td><td class="num">${NOC.App.money(r.recargo)}</td><td class="num"><strong>${NOC.App.money(r.total)}</strong></td><td>${NOC.App.esc(r.forma_pago||"")}</td><td>${r.proformas?.id?`<button class="doc-link" onclick="NOC.Facturas.openProforma('${r.proformas.id}')">${NOC.App.esc(r.proformas.numero)}</button>`:(String(r.numero||"").startsWith("WEB")?"0":"—")}</td><td><button class="modern-icon-btn" onclick="NOC.Facturas.ver('${r.id}')"><svg class="noc-eye-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.7" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button></td></tr>`).join("")||`<tr><td colspan="12" class="empty">No hay resultados.</td></tr>`}</tbody></table></div></div></div>`;
    updateSelectionUi();
  }
@@ -223,7 +225,7 @@ NOC.Facturas=(()=>{
  function imprimirActual(){ return NOC.Documentos.imprimirActual(); }
  async function ver(id){
    const {data:f,error}=await NOC.API.db().from("facturas").select("*, clientes(*), proformas(id,numero)").eq("id",id).single();if(error)throw error;
-   const {data:ls,error:e}=await NOC.API.db().from("lineas_factura").select("*").eq("factura_id",id).order("orden");if(e)throw e;
+   const ls=await NOC.API.pages(()=>NOC.API.db().from("lineas_factura").select("*").eq("factura_id",id).order("orden").order("id"));
    const config=await NOC.Documentos.getConfig(),html=NOC.Documentos.render({tipo:"FACTURA",doc:f,lineas:ls||[],config});
    const rel=f.proformas?.id?`<div class="document-relation"><span>Proforma de origen</span><button class="doc-link" onclick="NOC.Facturas.openProforma('${f.proformas.id}')">${NOC.App.esc(f.proformas.numero)}</button></div>`:"";
    NOC.App.modal(`<div class="modal-head"><strong>Factura ${NOC.App.esc(f.numero)} · ${NOC.App.esc(f.cliente_nombre_tienda||f.clientes?.nombre_tienda||"")}</strong><div style="display:flex;gap:8px;align-items:center"><button class="btn" onclick="NOC.Facturas.imprimirActual()">Imprimir / Guardar PDF</button><button class="icon-btn" onclick="NOC.App.closeModal()">×</button></div></div><div class="modal-body">${rel}${f.observaciones?`<div class="document-relation" style="white-space:pre-wrap"><strong>Observaciones:</strong> ${NOC.App.esc(f.observaciones)}</div>`:""}${html}</div>`,false,"document-modal");
@@ -231,7 +233,8 @@ NOC.Facturas=(()=>{
  const todayLocal=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-")};
  async function abrirVentaDirecta(){
    try{
-     const {data,error}=await NOC.API.db().from("clientes").select("id,nombre_tienda,nombre,apellidos,tipo_fiscal").order("nombre_tienda");
+     const data=await NOC.API.list("clientes",{select:"id,nombre_tienda,nombre,apellidos,tipo_fiscal",order:"nombre_tienda",ascending:true});
+     const error=null;
      if(error)throw error;
      ventaClientes=data||[];
      const esc=NOC.App.esc, hoy=todayLocal();
@@ -242,7 +245,7 @@ NOC.Facturas=(()=>{
        <label>Tipo de venta<select id="vdTipo" onchange="NOC.Facturas.filtrarClientesVD();NOC.Facturas.recalcularVD()"><option value="particular">Particular</option><option value="mayorista">Mayorista</option></select></label>
        <label>Cliente<select id="vdCliente"></select></label>
        <label>Fecha real de operación<input id="vdOperacion" type="date" value="${hoy}" max="${hoy}"></label>
-       <label>Fecha de expedición (fecha real de emisión)<input id="vdExpedicion" type="date" value="${hoy}" max="${hoy}"></label>
+       <label>Fecha expedición (factura)<input id="vdExpedicion" type="date" value="${hoy}" max="${hoy}"></label>
        <label>Forma de pago<select id="vdPago"><option>Bizum</option><option>Transferencia</option><option>Tarjeta</option><option>Metálico</option><option>PayPal</option></select></label>
        <label id="vdZonaLabel">Destino fiscal de la entrega<select id="vdZona" onchange="NOC.Facturas.cambiarZonaVD()"><option value="general">Península y Baleares · IVA 21 %</option><option value="territorios">Canarias, Ceuta o Melilla · sin IVA español (con justificante de envío)</option></select></label>
        <label id="vdIvaLabel" style="display:none">IVA<select id="vdIva" onchange="NOC.Facturas.recalcularVD()"><option value="21">21 %</option><option value="10">10 %</option><option value="4">4 %</option><option value="0">0 %</option></select></label>

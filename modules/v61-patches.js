@@ -4,8 +4,7 @@ window.NOC=window.NOC||{};
   function download(name,text){const b=new Blob(["\uFEFF"+text],{type:"text/csv;charset=utf-8"}),u=URL.createObjectURL(b),a=document.createElement("a");a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),500)}
   async function exportGestoria(){
     try{
-      const {data,error}=await NOC.API.db().from("facturas").select("numero,fecha_operacion,fecha_expedicion,cliente_id,forma_pago,base_imponible,iva,recargo,total,observaciones").order("fecha_expedicion",{ascending:true});
-      if(error)throw error;
+      const data=await NOC.API.pages(()=>NOC.API.db().from("facturas").select("numero,fecha_operacion,fecha_expedicion,cliente_id,forma_pago,base_imponible,iva,recargo,total,observaciones").order("fecha_expedicion",{ascending:true}).order("id"));
       const h=["numero","fecha_operacion","fecha_expedicion","cliente_id","forma_pago","base_imponible","iva","recargo","total","observaciones"];
       download(`facturas_gestoria_${new Date().toISOString().slice(0,10)}.csv`,h.join(";")+"\r\n"+(data||[]).map(r=>h.map(k=>csvEscape(r[k])).join(";")).join("\r\n"));
       NOC.App.toast("Exportación para gestoría preparada con ambas fechas.");

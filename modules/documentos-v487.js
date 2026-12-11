@@ -816,11 +816,10 @@ NOC.Documentos=(()=>{
     const fk=isPf?"proforma_id":"factura_id";
     const docs=[],lineas=[];
     for(const part of chunks(ids)){
-      const [{data:d,error:de},{data:l,error:le}]=await Promise.all([
-        NOC.API.db().from(table).select("*, clientes(*)").in("id",part),
-        NOC.API.db().from(lineTable).select("*").in(fk,part).order("orden",{ascending:true})
+      const [d,l]=await Promise.all([
+        NOC.API.pages(()=>NOC.API.db().from(table).select("*, clientes(*)").in("id",part).order("id")),
+        NOC.API.pages(()=>NOC.API.db().from(lineTable).select("*").in(fk,part).order("orden",{ascending:true}).order("id"))
       ]);
-      if(de)throw de;if(le)throw le;
       docs.push(...(d||[]));lineas.push(...(l||[]));
     }
     const docMap=new Map(docs.map(d=>[d.id,d]));
