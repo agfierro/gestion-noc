@@ -39,12 +39,24 @@ NOC.Dashboard=(()=>{
     return `${sign}${n.toLocaleString("es-ES",{minimumFractionDigits:1,maximumFractionDigits:1})} %`;
   };
 
+  // Stable pagination, also works when the server caps individual responses.
+  async function fetchAll(build){
+    const rows=[]; let offset=0;
+    for(;;){
+      const {data,error}=await build().order("id",{ascending:true}).range(offset,offset+499);
+      if(error)throw error;
+      if(!data?.length)break;
+      rows.push(...data); offset+=data.length;
+    }
+    return rows;
+  }
+  const operationDate=r=>String(r.fecha_operacion||r.fecha||"").slice(0,10);
+
   async function renderReport(containerId="viewContainer"){
     // Solo fechas: sirven para ofrecer los años disponibles sin mostrar información económica.
     try{
-      const {data,error}=await NOC.API.db().from("facturas").select("fecha").order("fecha",{ascending:false});
-      if(error)throw error;
-      years=[...new Set((data||[]).map(r=>Number(String(r.fecha||"").slice(0,4))).filter(Number.isFinite))].sort((a,b)=>b-a);
+      const data=await fetchAll(()=>NOC.API.db().from("facturas").select("id,fecha,fecha_operacion"));
+      years=[...new Set((data||[]).map(r=>Number(operationDate(r).slice(0,4))).filter(y=>Number.isFinite(y)&&y>0))].sort((a,b)=>b-a);
     }catch(e){
       years=[new Date().getFullYear()];
     }
@@ -225,13 +237,10 @@ NOC.Dashboard=(()=>{
       const minFrom=ranges.map(r=>r.from).sort()[0];
       const maxTo=ranges.map(r=>r.to).sort().slice(-1)[0];
 
-      const {data,error}=await NOC.API.db().from("facturas")
-        .select("id,numero,fecha,base_imponible,total,cliente_id,clientes(nombre_tienda,localidad_facturacion,provincia_facturacion)")
-        .gte("fecha",minFrom).lte("fecha",maxTo)
-        .order("fecha",{ascending:true});
-      if(error)throw error;
-
-      const raw=data||[];
+      const data=await fetchAll(()=>NOC.API.db().from("facturas")
+        .select("id,numero,fecha,fecha_operacion,base_imponible,total,cliente_id,clientes(nombre_tienda,localidad_facturacion,provincia_facturacion)")
+        .or(`and(fecha_operacion.gte.${minFrom},fecha_operacion.lte.${maxTo}),and(fecha_operacion.is.null,fecha.gte.${minFrom},fecha.lte.${maxTo})`));
+      const raw=data.map(r=>({...r,fecha:operationDate(r)}));
       const filtered=raw.filter(r=>{
         if(category==="particular")return isParticular(r);
         if(category==="pos")return !isParticular(r);
@@ -260,20 +269,15 @@ NOC.Dashboard=(()=>{
         .filter(r=>!String(r.numero||"").trim().toUpperCase().startsWith("WEB"))
         .map(r=>r.id);
       let lineas=[];
-      if(baseIds.length){
-        const {data:ld,error:le}=await NOC.API.db().from("lineas_factura")
-          .select("factura_id,articulo_id,descripcion,cantidad,precio_unitario,descuento,es_envio,articulos(nombre_producto,fabrica,precio_coste)")
-          .in("factura_id",baseIds)
-          .eq("es_envio",false);
-        if(le)throw le;
-        lineas=ld||[];
+      for(let i=0;i<baseIds.length;i+=100){
+        const ids=baseIds.slice(i,i+100);
+        lineas.push(...await fetchAll(()=>NOC.API.db().from("lineas_factura")
+          .select("id,factura_id,articulo_id,descripcion,cantidad,precio_unitario,descuento,es_envio,articulos(nombre_producto,fabrica,precio_coste)")
+          .in("factura_id",ids).eq("es_envio",false)));
       }
 
-      // Catálogo de artículos: sirve para recuperar el coste incluso en líneas
-      // históricas que no conservaron articulo_id pero sí la descripción.
-      const {data:catalogo,error:ce}=await NOC.API.db().from("articulos")
-        .select("id,nombre_producto,fabrica,precio_coste");
-      if(ce)throw ce;
+      const catalogo=await fetchAll(()=>NOC.API.db().from("articulos")
+        .select("id,nombre_producto,fabrica,precio_coste"));
       const normName=v=>String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().toLocaleLowerCase("es");
       const articuloPorId=new Map((catalogo||[]).map(a=>[a.id,a]));
       const articuloPorNombre=new Map();
