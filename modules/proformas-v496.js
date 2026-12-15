@@ -214,12 +214,12 @@ NOC.Proformas=(()=>{
                <button class="modern-icon-btn" title="Ver proforma" aria-label="Ver proforma" onclick="NOC.Proformas.ver('${r.id}')">
                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.8 12s3.5-6 9.2-6 9.2 6 9.2 6-3.5 6-9.2 6-9.2-6-9.2-6Z"/><circle cx="12" cy="12" r="2.6"/></svg>
                </button>
-               ${(esEnviada(r.estado)||esPendiente(r.estado))?`<button class="modern-icon-btn" title="Editar" aria-label="Editar" onclick="NOC.Proformas.openEditor('${r.id}')">
+               ${!cachedLocked(r.id)&&(esEnviada(r.estado)||esPendiente(r.estado))?`<button class="modern-icon-btn" title="Editar" aria-label="Editar" onclick="NOC.Proformas.openEditor('${r.id}')">
                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10.4-10.4a2.2 2.2 0 0 0-3.1-3.1L5 16.8 4 20Z"/><path d="m14 7.8 3.1 3.1"/></svg>
                </button>
                <button class="modern-icon-btn" title="Cambiar estado" aria-label="Cambiar estado" onclick="NOC.Proformas.openStatus('${r.id}')">
                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>
-               </button>`:(esCancelada(r.estado)?`<button class="modern-icon-btn" title="Cambiar estado" aria-label="Cambiar estado" onclick="NOC.Proformas.openStatus('${r.id}')">
+               </button>`:(!cachedLocked(r.id)&&esCancelada(r.estado)?`<button class="modern-icon-btn" title="Cambiar estado" aria-label="Cambiar estado" onclick="NOC.Proformas.openStatus('${r.id}')">
                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>
                </button>`:"")}
              </td>
@@ -676,7 +676,22 @@ function taxFor(c){
      NOC.App.alertMessage("No se pudieron eliminar",e.message||String(e),"error");
    }
  }
+ const manualStates=new Set(["Enviada","Pendiente","Cancelada"]);
+ function cachedLocked(id){return pfInvoiceByProforma.has(id)||esFacturada(pfRows.find(r=>r.id===id)?.estado)}
+ async function checkManualStatus(id,s){
+   if(!manualStates.has(s))throw new Error("El estado Facturada solo se asigna al generar una factura.");
+   const p=await NOC.API.one("proformas",id,"id,numero,estado");
+   const {data,error}=await NOC.API.db().from("facturas").select("id,numero").eq("proforma_id",id).limit(1);
+   if(error)throw error;
+   if(esFacturada(p.estado)||(data||[]).length)throw new Error(`La proforma ${p.numero||id} está facturada o tiene una factura asociada. No se puede cambiar su estado.`);
+   return p;
+ }
+ async function writeManualStatus(p,s){
+   const {data,error}=await NOC.API.db().from("proformas").update({estado:s}).eq("id",p.id).eq("estado",p.estado).select("id").single();
+   if(error||!data)throw new Error("No se pudo actualizar la proforma; comprueba si su estado ha cambiado.");
+ }
  function openStatus(id){
+   if(cachedLocked(id))return NOC.App.toast("No se puede cambiar el estado de una proforma facturada o vinculada a una factura.");
    const row=pfRows.find(r=>String(r.id)===String(id));
    if(row&&esCancelada(row.estado)){
      NOC.App.modal(`<div class="modal-head"><strong>Recuperar proforma cancelada</strong><button class="icon-btn" onclick="NOC.App.closeModal()">×</button></div>
@@ -690,12 +705,13 @@ function taxFor(c){
        </div>`,true);
      return;
    }
-   NOC.App.modal(`<div class="modal-head"><strong>Cambiar estado</strong><button class="icon-btn" onclick="NOC.App.closeModal()">×</button></div><div class="modal-body"><select id="statusSelect"><option>Enviada</option><option>Pendiente</option><option>Cancelada</option><option>Facturada</option></select></div><div class="modal-foot"><button class="btn btn-primary" onclick="NOC.Proformas.setStatus('${id}',document.getElementById('statusSelect').value)">Aplicar</button></div>`,true)
+   NOC.App.modal(`<div class="modal-head"><strong>Cambiar estado</strong><button class="icon-btn" onclick="NOC.App.closeModal()">×</button></div><div class="modal-body"><select id="statusSelect"><option>Enviada</option><option>Pendiente</option><option>Cancelada</option></select></div><div class="modal-foot"><button class="btn btn-primary" onclick="NOC.Proformas.setStatus('${id}',document.getElementById('statusSelect').value)">Aplicar</button></div>`,true)
  }
  function openBulkStatus(){
    const ids=selectedFromScreen();
    if(!ids.length)return NOC.App.toast("Selecciona proformas.");
-   NOC.App.modal(`<div class="modal-head"><strong>Cambiar estado (${ids.length})</strong><button class="icon-btn" onclick="NOC.App.closeModal()">×</button></div><div class="modal-body"><p class="muted">Este botón sí modifica el estado de toda la selección.</p><select id="bulkStatus"><option>Enviada</option><option>Pendiente</option><option>Cancelada</option><option>Facturada</option></select></div><div class="modal-foot"><button class="btn btn-primary" onclick="NOC.Proformas.applyBulkStatus()">Aplicar cambio</button></div>`,true)
+   if(ids.some(cachedLocked))return NOC.App.alertMessage("Selección no válida","Desmarca las proformas facturadas o vinculadas a una factura.","info");
+   NOC.App.modal(`<div class="modal-head"><strong>Cambiar estado (${ids.length})</strong><button class="icon-btn" onclick="NOC.App.closeModal()">×</button></div><div class="modal-body"><p class="muted">Este botón sí modifica el estado de toda la selección.</p><select id="bulkStatus"><option>Enviada</option><option>Pendiente</option><option>Cancelada</option></select></div><div class="modal-foot"><button class="btn btn-primary" onclick="NOC.Proformas.applyBulkStatus()">Aplicar cambio</button></div>`,true)
  }
  async function recuperarCancelada(id){
    try{
@@ -710,7 +726,8 @@ function taxFor(c){
      if((fac.data||[]).length){
        return NOC.App.alertMessage("No se puede recuperar",`Esta proforma tiene asociada la factura ${(fac.data||[])[0]?.numero||""}. No se modificará.`,"error");
      }
-     await NOC.API.update("proformas",id,{estado:"Pendiente"});
+     await writeManualStatus(await checkManualStatus(id,"Pendiente"),"Pendiente");
+     pfCache.clear();
      NOC.App.closeModal();
      await render();
      NOC.App.alertMessage("Proforma recuperada",`${p.numero||"La proforma"} vuelve a estar en estado Pendiente.`,"success");
@@ -721,7 +738,8 @@ function taxFor(c){
 
  async function setStatus(id,s){
    try{
-     await NOC.API.update("proformas",id,{estado:s});
+     await writeManualStatus(await checkManualStatus(id,s),s);
+     pfCache.clear();
      NOC.App.closeModal();
      await render();
      NOC.App.toast(`Estado cambiado a ${s}.`);
@@ -732,7 +750,14 @@ function taxFor(c){
  async function applyBulkStatus(){
    const s=document.getElementById("bulkStatus").value;
    try{
-     for(const id of selectedIds)await NOC.API.update("proformas",id,{estado:s});
+     const ids=selectedFromScreen();
+     if(!ids.length)throw new Error("Selecciona proformas.");
+     const checked=[];
+     for(const id of ids)checked.push(await checkManualStatus(id,s));
+     let done=0;
+     try{for(const p of checked){await writeManualStatus(await checkManualStatus(p.id,s),s);done++;}}
+     catch(e){throw new Error(`${done} de ${ids.length} proformas actualizadas. ${e.message||e}`);}
+     finally{pfCache.clear();}
      selectedIds.clear();
      NOC.App.closeModal();
      await render();
@@ -747,6 +772,7 @@ function taxFor(c){
     const data=await NOC.API.rpc("facturar_proforma_atomica_v406",{p_proforma_id:id,p_fecha_factura:(pfRows.find(x=>String(x.id)===String(id))?.fecha||NOC.App.today())});
     NOC.App.hideProgress();
     const numero=Array.isArray(data)?data[0]?.numero_factura:data?.numero_factura;
+    pfCache.clear();
     await render();
     NOC.App.alertMessage("Factura creada",numero?`Se ha creado correctamente la factura ${numero}.`:"La factura se ha creado correctamente.","success");
     return true;
@@ -793,7 +819,7 @@ function taxFor(c){
       facturadas++;creadas.push(`${p.numero} → ${numero||"Factura creada"}`);
     }catch(e){const msg=String(e?.message||e||"");if(/cancelad|facturada|estado enviada/i.test(msg))bloqueadas++;else{console.error(e);errores++}}
   }
-  selectedIds.clear();NOC.App.hideProgress();await render();
+  selectedIds.clear();pfCache.clear();NOC.App.hideProgress();await render();
   let mensaje=`Facturadas: ${facturadas}.`;if(bloqueadas)mensaje+=` Omitidas: ${bloqueadas} por no estar Enviadas.`;if(errores)mensaje+=` Errores: ${errores}.`;if(creadas.length)mensaje+=` Orden aplicado: ${creadas.join(" · ")}.`;
   NOC.App.alertMessage("Facturación masiva finalizada",mensaje,errores?"error":"success");
 }
