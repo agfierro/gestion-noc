@@ -1280,11 +1280,11 @@ NOC.Informes=(()=>{
       articuloCatalogo=[];
     }
     const fabricas=[...new Set(articuloCatalogo.map(a=>String(a.fabrica||"").trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"es"));
-    const tipos=[...new Map(articuloCatalogo.map(a=>String(a.tipo_prenda||a.tipo_articulo||"").trim()).filter(Boolean).map(v=>[normalizarNombreArticulo(v),v])).values()].sort((a,b)=>a.localeCompare(b,"es"));
+    const tipos=["Ropa","Complementos","Sin clasificar"];
 
     document.getElementById("reportFilters").innerHTML=`
       <h2>Informe de artículos</h2>
-      <p class="muted">Mayorista: pedidos de proformas no canceladas. Web y venta directa: líneas de facturas. Los importes son de líneas sin impuestos ni portes; los históricos sin detalle no cuentan como artículos.</p>
+      <p class="muted">Todos los canales: líneas de facturas por fecha operación (proforma). Importes sin impuestos ni portes. Los lanzamientos se calculan por mes de catálogo.</p>
       <form id="reportArticlesForm" class="form-grid noc-articles-filters" onsubmit="event.preventDefault();NOC.Informes.generarArticulos()">
         <div class="field f3"><label>Vista</label><select id="artVista" onchange="NOC.Informes.actualizarVistaArticulos()"><option value="resumen">Por modelo</option><option value="tallas">Por tallas</option><option value="canal">Por modelo y canal</option><option value="detalle">Detalle por artículo</option></select></div>
         <div class="field f3"><label id="artOrigenLabel">Origen de venta</label><input type="hidden" id="artOrigen" value="todos"><details class="noc-art-origin" id="artOrigenMenu"><summary class="noc-search-select-trigger" aria-labelledby="artOrigenLabel artOrigenTexto"><span class="noc-search-select-label" id="artOrigenTexto">Todos los orígenes</span><span class="noc-search-select-chevron" aria-hidden="true">▼</span></summary><div id="artOrigenBotones" class="noc-art-origin-panel" role="group" aria-label="Origen de venta (selección acumulable)"></div></details></div>
@@ -1292,7 +1292,7 @@ NOC.Informes=(()=>{
         <div class="field f3"><label>Fecha fin</label><input id="artHasta" type="date"></div>
         <div class="field f3"><label>Fábrica</label><select id="artFabrica"><option value="">Todas</option>${fabricas.map(v=>`<option value="${NOC.App.esc(v)}">${NOC.App.esc(v)}</option>`).join("")}</select></div>
         <div class="field f3"><label>Tipo</label><select id="artTipo"><option value="">Todos</option>${tipos.map(v=>`<option value="${NOC.App.esc(v)}">${NOC.App.esc(v)}</option>`).join("")}</select></div>
-        <div class="field f3"><label>Artículo</label><select id="artArticulo"><option value="">Todos</option>${articuloCatalogo.map(a=>`<option value="${a.id}">${NOC.App.esc(a.nombre_producto)}${a.sku?` · ${NOC.App.esc(a.sku)}`:""}</option>`).join("")}</select></div>
+        <div class="field f3"><label>Artículo</label><select id="artArticulo"><option value="">Todos</option>${articuloCatalogo.map(a=>`<option value="${a.id}">${NOC.App.esc(a.nombre_producto)}</option>`).join("")}</select></div>
 
         <div class="f12 toolbar noc-articles-submit"><button class="btn btn-primary" type="submit">Generar informe</button></div>
       </form>`;
@@ -1342,22 +1342,20 @@ NOC.Informes=(()=>{
     return String(v||"").replace(/\s*-\s*(?:Size|Talla)\s*:\s*[^-]+?(?=\s+-\s+|$)/gi,"").trim();
   }
   function tipoArticuloInforme(r){
-    const a=r._articulo||{}, nombre=normalizarNombreArticulo(a.nombre_producto||r.descripcion);
-    if(/^(?:duo\s+)?(?:collar(?:es)?|pendientes?|pulseras?|anillos?|gafas|bolsos?)\b/.test(nombre))return "Complementos";
-    return a.tipo_prenda||a.tipo_articulo||r.tipo_articulo_web||"Sin clasificar";
+    return r._categoria==="ropa"?"Ropa":r._categoria==="complementos"?"Complementos":"Sin clasificar";
   }
   function agruparArticulos(rows,vista){
     const map=new Map();
     for(const r of rows){
       const a=r._articulo||{}, nombre=a.nombre_producto||r.descripcion||"Sin descripción";
-      const modelo=modeloArticulo(nombre), canal=r._canal||"mayorista";
-      const talla=String(r.descripcion||nombre).match(/(?:Size|Talla)\s*:\s*([^\s-]+)/i)?.[1]||"Sin talla";
-      const base=a.id?`id:${a.id}`:`desc:${normalizarNombreArticulo(modelo)}`;
+      const modelo=r._sinDetalle?"Sin detalle identificable":modeloArticulo(nombre), canal=r._canal||"mayorista";
+      const talla=String(r.descripcion||nombre).match(/(?:Size|Talla)\s*:\s*([^\s-]+)/i)?.[1]||r.tallaje||"Sin talla";
+      const base=r._sinDetalle?"sin-detalle":a.id?`id:${a.id}`:`desc:${normalizarNombreArticulo(modelo)}`;
       const key=base+(vista==="tallas"?`|${talla}`:vista==="canal"?`|${canal}`:"");
-      if(!map.has(key))map.set(key,{articulo:modelo+(vista==="tallas"?` · ${talla}`:vista==="canal"?` · ${etiquetaOrigen(canal)}`:""),modelo:base,sku:a.sku||"",tipo:tipoArticuloInforme(r),fabrica:a.fabrica||"",unidades:0,facturado:0,pedido:0,venta:0});
+      if(!map.has(key))map.set(key,{articulo:modelo+(vista==="tallas"?` · ${talla}`:vista==="canal"?` · ${etiquetaOrigen(canal)}`:""),modelo:base,tipo:tipoArticuloInforme(r),fabrica:a.fabrica||"Sin identificar",sinDetalle:r._sinDetalle,unidades:0,facturado:0,pedido:0,venta:0});
       const x=map.get(key), cantidad=Number(r.cantidad||0), importe=cantidad*Number(r.precio_unitario||0)*(1-Number(r.descuento||0)/100);
       x.unidades+=cantidad;x.facturado+=importe;
-      if(canal==="mayorista")x.pedido+=importe;else x.venta+=importe;
+      x.venta+=importe;
     }
     return [...map.values()].sort((a,b)=>b.unidades-a.unidades||b.facturado-a.facturado);
   }
@@ -1376,14 +1374,14 @@ NOC.Informes=(()=>{
     if(vista==="detalle"&&!articuloId)return NOC.App.alertMessage("Selecciona un artículo","Para el detalle debes elegir un artículo concreto.","info");
     if(desde&&hasta&&desde>hasta)return NOC.App.alertMessage("Periodo incorrecto","La fecha de inicio no puede ser posterior a la fecha fin.","error");
 
-    NOC.App.showProgress("Generando informe de artículos…","Analizando pedidos y facturas");
+    NOC.App.showProgress("Generando informe de artículos…","Analizando facturas");
     try{
       // 1) Catálogo completo para poder recuperar líneas antiguas importadas
       //    que no tienen articulo_id pero sí conservan la descripción.
       const catalogo=[];
       for(let offset=0;;offset+=500){
         const {data:page,error}=await NOC.API.db().from("articulos")
-          .select("id,nombre_producto,sku,fabrica,tipo_articulo,tipo_prenda")
+          .select("id,nombre_producto,fabrica,tipo_articulo,tipo_prenda,anio,mes")
           .order("id",{ascending:true}).range(offset,offset+499);
         if(error)throw error;
         catalogo.push(...(page||[]));
@@ -1393,7 +1391,7 @@ NOC.Informes=(()=>{
       const catalogoPorId=new Map((catalogo||[]).map(a=>[String(a.id),a]));
       const catalogoPorNombre=new Map();
       (catalogo||[]).forEach(a=>{
-        const key=normalizarNombreArticulo(a.nombre_producto);
+        const key=normalizarNombreArticulo(modeloArticulo(a.nombre_producto));
         if(!key)return;
         // Solo usamos coincidencia automática cuando el nombre identifica
         // inequívocamente un único artículo.
@@ -1401,40 +1399,19 @@ NOC.Informes=(()=>{
         else catalogoPorNombre.set(key,null);
       });
 
-      // 2) El informe comercial de artículos se basa en PROFORMAS:
-      //    representan el pedido real. Las canceladas no cuentan.
-      // Paginar por ID estable: sin fechas hay más de 1.000 líneas históricas.
-      // No limitar a las primeras 1.000 filas devueltas por PostgREST.
-      const data=[];
-      const pageSize=500;
-      if(selected.includes("mayorista"))for(let offset=0;;offset+=pageSize){
-        let q=NOC.API.db().from("lineas_proforma")
-          .select("id,proforma_id,articulo_id,descripcion,cantidad,precio_unitario,descuento,es_envio,proformas!inner(fecha,numero,estado,cliente_id,clientes(nombre_tienda,nombre,apellidos))")
-          .eq("es_envio",false)
-          .neq("proformas.estado","Cancelada")
-          .order("id",{ascending:true})
-          .range(offset,offset+pageSize-1);
-        if(desde)q=q.gte("proformas.fecha",desde);
-        if(hasta)q=q.lte("proformas.fecha",hasta);
-        const {data:page,error}=await q;
+      const data=[]; let sinDetalle=0;
+      for(let offset=0;;offset+=500){
+        const {data:page,error}=await NOC.API.db().from("lineas_factura").select("id,articulo_id,descripcion,cantidad,precio_unitario,descuento,es_envio,tallaje,tipo_articulo_web,facturas!inner(numero,fecha,fecha_operacion,clientes(nombre_tienda,nombre,apellidos))").order("id",{ascending:true}).range(offset,offset+499);
         if(error)throw error;
-        data.push(...(page||[]).filter(r=>r.proformas?.clientes && !esParticularVentas(r.proformas)));
-        if(!page||page.length<pageSize)break;
-      }
-      let sinDetalle=0;
-      if(selected.includes("web")||selected.includes("directa")){
-        for(let offset=0;;offset+=pageSize){
-          let q=NOC.API.db().from("lineas_factura").select("id,articulo_id,descripcion,cantidad,precio_unitario,descuento,es_envio,tipo_articulo_web,facturas!inner(numero,fecha,fecha_operacion,clientes(nombre_tienda,nombre,apellidos))").eq("es_envio",false).order("id",{ascending:true}).range(offset,offset+pageSize-1);
-          const {data:page,error}=await q;if(error)throw error;
-          for(const r of page||[]){
-            const f=r.facturas, canal=origenVenta(f), fecha=f.fecha_operacion||f.fecha;
-            if(!selected.includes(canal)||canal==="mayorista"||(desde&&fecha<desde)||(hasta&&fecha>hasta))continue;
-            if(!r.articulo_id&&!r.tipo_articulo_web){sinDetalle++;continue;}
-            const cantidad=Number(r.cantidad||0), precio=Number(r.precio_unitario||0);
-            data.push({...r,cantidad:precio<0?-cantidad:cantidad,precio_unitario:Math.abs(precio),proformas:{...f,fecha},_canal:canal});
-          }
-          if(!page||page.length<pageSize)break;
+        for(const r of page||[]){
+          const f=r.facturas;if(!f||r.es_envio===true||r.es_envio==="true")continue;
+          const canal=origenVenta(f),fecha=String(f.fecha_operacion||f.fecha||"").slice(0,10);
+          if((!selected.includes(canal)&&!(origen==="todos"&&canal==="sin_origen"))||(desde&&fecha<desde)||(hasta&&fecha>hasta))continue;
+          const categoria=NOC.ArticleMetrics.classify(r,catalogoPorId);
+          const cantidad=NOC.ArticleMetrics.quantity(r),precio=Number(r.precio_unitario||0);
+          data.push({...r,_categoria:categoria,_sinDetalle:!r.articulo_id&&!r.tipo_articulo_web&&!categoria,cantidad,precio_unitario:Math.abs(precio),proformas:{...f,fecha},_canal:canal});
         }
+        if(!page||page.length<500)break;
       }
 
       let rows=(data||[]).map(r=>{
@@ -1456,6 +1433,8 @@ NOC.Informes=(()=>{
       if(fabrica)rows=rows.filter(r=>normalizarNombreArticulo(r._articulo?.fabrica)===normalizarNombreArticulo(fabrica));
       if(tipo)rows=rows.filter(r=>normalizarNombreArticulo(tipoArticuloInforme(r))===normalizarNombreArticulo(tipo));
 
+      sinDetalle=rows.filter(r=>r._sinDetalle).length;
+      const lanzados=catalogo.filter(a=>{const m=Number(a.mes),y=Number(a.anio);if(!y||m<1||m>12)return false;const ini=`${y}-${String(m).padStart(2,"0")}-01`,fin=`${y}-${String(m).padStart(2,"0")}-${new Date(y,m,0).getDate()}`;return (!desde||fin>=desde)&&(!hasta||ini<=hasta)&&(!tipo||normalizarNombreArticulo(a.tipo_articulo).replace(/^complemento$/,"complementos")===normalizarNombreArticulo(tipo))&&(!fabrica||normalizarNombreArticulo(a.fabrica)===normalizarNombreArticulo(fabrica))&&(!articuloId||String(a.id)===String(articuloId));}).length;
       if(vista==="detalle"){
         const art=catalogoPorId.get(String(articuloId))||{};
         currentRows=rows.map(r=>{
@@ -1468,14 +1447,14 @@ NOC.Informes=(()=>{
             importe:precio*cantidad*(1-descuento/100)
           };
         }).sort((a,b)=>String(a.fecha).localeCompare(String(b.fecha))||String(a.proforma).localeCompare(String(b.proforma),"es",{numeric:true}));
-        currentCriteria={report:"articulos_detalle",desde,hasta,articuloId,articulo:art.nombre_producto||"",sku:art.sku||"",origenEtiqueta,sinDetalle,orden:"fecha",dir:"asc"};
+        currentCriteria={report:"articulos_detalle",desde,hasta,articuloId,articulo:art.nombre_producto||"",origenEtiqueta,sinDetalle,orden:"fecha",dir:"asc"};
         NOC.App.hideProgress();
         drawArticulosDetalleResult();
         return;
       }
 
       currentRows=agruparArticulos(rows,vista);
-      currentCriteria={report:"articulos",vista,desde,hasta,fabrica,tipo,articuloId,origen,origenEtiqueta,sinDetalle,orden:"unidades",dir:"desc"};
+      currentCriteria={report:"articulos",vista,desde,hasta,fabrica,tipo,articuloId,origen,origenEtiqueta,sinDetalle,lanzados,orden:"unidades",dir:"desc"};
       NOC.App.hideProgress();
       drawArticulosResult();
     }catch(e){
@@ -1509,7 +1488,7 @@ NOC.Informes=(()=>{
     box.style.display="";
     box.innerHTML=`
       <div class="report-head">
-        <div><div class="report-brand">NOC THE BRAND</div><h2 style="margin:2px 0 5px">Detalle · ${NOC.App.esc(c.articulo)}</h2><div class="muted">${NOC.App.esc(c.sku||"")} · ${NOC.App.esc(c.origenEtiqueta||"")}${c.desde?` · Desde ${dateEs(c.desde)}`:""}${c.hasta?` · Hasta ${dateEs(c.hasta)}`:""}</div></div>
+        <div><div class="report-brand">NOC THE BRAND</div><h2 style="margin:2px 0 5px">Detalle · ${NOC.App.esc(c.articulo)}</h2><div class="muted">${NOC.App.esc(c.origenEtiqueta||"")}${c.desde?` · Desde ${dateEs(c.desde)}`:""}${c.hasta?` · Hasta ${dateEs(c.hasta)}`:""}</div></div>
         <div class="toolbar-right"><button class="btn" onclick="NOC.Informes.exportCsv()">Exportar CSV</button><button class="btn btn-primary" onclick="NOC.Informes.imprimir()">Imprimir / Guardar PDF</button></div>
       </div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin:10px 0 14px">
@@ -1517,7 +1496,7 @@ NOC.Informes=(()=>{
       </div>
       <div class="table-wrap"><table class="report-table">
         <thead><tr>${head.map(([k,l,cl])=>{const a=c.orden===k;return `<th class="sortable-th ${a?"sort-active":""} ${cl}" onclick="NOC.Informes.ordenarArticulosDetalleResultado('${k}')">${l} <span class="sort-mark">${a?(c.dir==="asc"?"↑":"↓"):"↕"}</span></th>`}).join("")}</tr></thead>
-        <tbody>${currentRows.map(r=>`<tr><td>${dateEs(r.fecha)}</td><td><strong>${NOC.App.esc(r.proforma)}</strong></td><td>${NOC.App.esc(r.tienda)}</td><td class="num">${Number(r.cantidad).toLocaleString("es-ES")}</td><td class="num">${NOC.App.money(r.precio)}</td><td class="num">${Number(r.descuento||0).toLocaleString("es-ES")}%</td><td class="num"><strong>${NOC.App.money(r.importe)}</strong></td></tr>`).join("")||`<tr><td colspan="7" class="empty">No hay pedidos de este artículo en el periodo seleccionado.</td></tr>`}</tbody>
+        <tbody>${currentRows.map(r=>`<tr><td>${dateEs(r.fecha)}</td><td><strong>${NOC.App.esc(r.proforma)}</strong></td><td>${NOC.App.esc(r.tienda)}</td><td class="num">${Number(r.cantidad).toLocaleString("es-ES")}</td><td class="num">${NOC.App.money(r.precio)}</td><td class="num">${Number(r.descuento||0).toLocaleString("es-ES")}%</td><td class="num"><strong>${NOC.App.money(r.importe)}</strong></td></tr>`).join("")||`<tr><td colspan="7" class="empty">No hay facturas de este artículo en el periodo seleccionado.</td></tr>`}</tbody>
         ${currentRows.length?`<tfoot><tr class="report-total-row"><td colspan="3"><strong>TOTALES</strong></td><td class="num"><strong>${unidades.toLocaleString("es-ES")}</strong></td><td></td><td></td><td class="num"><strong>${NOC.App.money(importe)}</strong></td></tr></tfoot>`:""}
       </table></div>`;
     guardarEstadoInforme(); box.scrollIntoView({behavior:"smooth",block:"start"});
@@ -1526,7 +1505,6 @@ NOC.Informes=(()=>{
   function articuloValue(r,key){
     return {
       articulo:r.articulo||"",
-      sku:r.sku||"",
       tipo:r.tipo||"",
       fabrica:r.fabrica||"",
       unidades:Number(r.unidades||0),
@@ -1566,25 +1544,25 @@ NOC.Informes=(()=>{
         <div><div class="report-brand">NOC THE BRAND</div><h2 style="margin:2px 0 5px">Informe de artículos</h2><div class="muted">${NOC.App.esc(filtros)}</div></div>
         <div class="toolbar-right"><button class="btn" onclick="NOC.Informes.exportCsv()">Exportar CSV</button><button class="btn btn-primary" onclick="NOC.Informes.imprimir()">Imprimir / Guardar PDF</button></div>
       </div>
-      <div class="article-report-metrics">
+      <div class="article-report-metrics"><div class="dash-metric-card"><div class="dash-metric-label">Artículos lanzados (todos los canales)</div><div class="dash-metric-value">${c.lanzados??"—"}</div></div>
         <div class="dash-metric-card"><div class="dash-metric-label">Unidades netas</div><div class="dash-metric-value">${totalUnidades.toLocaleString("es-ES")}</div></div>
-        <div class="dash-metric-card"><div class="dash-metric-label">Importe líneas</div><div class="dash-metric-value">${NOC.App.money(totalFacturado)}</div></div>
-        <div class="dash-metric-card"><div class="dash-metric-label">Modelos distintos</div><div class="dash-metric-value">${new Set(currentRows.map(r=>r.modelo||r.articulo)).size}</div></div>
+        <div class="dash-metric-card"><div class="dash-metric-label">Facturado sin IVA</div><div class="dash-metric-value">${NOC.App.money(totalFacturado)}</div></div>
+        <div class="dash-metric-card"><div class="dash-metric-label">Modelos vendidos</div><div class="dash-metric-value">${new Set(currentRows.filter(r=>!r.sinDetalle).map(r=>r.modelo||r.articulo)).size}</div></div>
       </div>
-      <p class="muted">Mayorista (pedidos): ${NOC.App.money(currentRows.reduce((a,r)=>a+Number(r.pedido||0),0))} · Web y directa (facturas): ${NOC.App.money(currentRows.reduce((a,r)=>a+Number(r.venta||0),0))}. Sin impuestos ni portes. Líneas históricas sin detalle excluidas: ${c.sinDetalle||0}.</p>
+      <p class="muted">Facturas de todos los canales seleccionados. Sin impuestos ni portes. Líneas sin detalle identificable incluidas: ${c.sinDetalle||0}.</p>
       <div class="table-wrap">
         <table class="report-table">
           <thead><tr>${[
-            ["articulo","Artículo",""],["sku","SKU",""],["tipo","Tipo",""],["fabrica","Fábrica",""],
-            ["unidades","Unidades netas","num"],["facturado","Importe líneas","num"]
+            ["articulo","Artículo",""],["tipo","Tipo",""],["fabrica","Fábrica",""],
+            ["unidades","Unidades netas","num"],["facturado","Facturado sin IVA","num"]
           ].map(([k,label,cls])=>{const a=c.orden===k;return `<th class="sortable-th ${a?"sort-active":""} ${cls}" onclick="NOC.Informes.ordenarArticulosResultado('${k}')">${label} <span class="sort-mark">${a?(c.dir==="asc"?"↑":"↓"):"↕"}</span></th>`}).join("")}</tr></thead>
           <tbody>${currentRows.map((r,i)=>`<tr>
             <td><strong>${NOC.App.esc(r.articulo)}</strong>${c.orden==="unidades"&&c.dir==="desc"&&i<3&&r.unidades>0?` <span class="rank-badge">#${i+1}</span>`:""}</td>
-            <td>${NOC.App.esc(r.sku)}</td><td>${NOC.App.esc(r.tipo)}</td><td>${NOC.App.esc(r.fabrica)}</td>
+            <td>${NOC.App.esc(r.tipo)}</td><td>${NOC.App.esc(r.fabrica)}</td>
             <td class="num"><strong>${Number(r.unidades).toLocaleString("es-ES")}</strong></td>
             <td class="num">${NOC.App.money(r.facturado)}</td>
-          </tr>`).join("")||`<tr><td colspan="6" class="empty">No hay pedidos que coincidan con los filtros seleccionados.</td></tr>`}</tbody>
-          ${currentRows.length?`<tfoot><tr class="report-total-row"><td colspan="4"><strong>TOTALES</strong></td><td class="num"><strong>${totalUnidades.toLocaleString("es-ES")}</strong></td><td class="num"><strong>${NOC.App.money(totalFacturado)}</strong></td></tr></tfoot>`:""}
+          </tr>`).join("")||`<tr><td colspan="5" class="empty">No hay facturas que coincidan con los filtros seleccionados.</td></tr>`}</tbody>
+          ${currentRows.length?`<tfoot><tr class="report-total-row"><td colspan="3"><strong>TOTALES</strong></td><td class="num"><strong>${totalUnidades.toLocaleString("es-ES")}</strong></td><td class="num"><strong>${NOC.App.money(totalFacturado)}</strong></td></tr></tfoot>`:""}
         </table>
       </div>`;
     guardarEstadoInforme();
@@ -2322,16 +2300,16 @@ NOC.Informes=(()=>{
     }
 
     if(currentCriteria.report==="articulos"){
-      const headers=["Artículo","SKU","Tipo","Fábrica","Unidades netas","Importe líneas"];
+      const headers=["Artículo","Tipo","Fábrica","Unidades netas","Facturado sin IVA"];
       const lines=[headers.map(csvCell).join(";")];
       currentRows.forEach(r=>lines.push([
-        r.articulo,r.sku,r.tipo,r.fabrica,
+        r.articulo,r.tipo,r.fabrica,
         Number(r.unidades||0).toString().replace(".",","),
         Number(r.facturado||0).toFixed(2).replace(".",",")
       ].map(csvCell).join(";")));
       const totalU=currentRows.reduce((a,r)=>a+Number(r.unidades||0),0);
       const totalF=currentRows.reduce((a,r)=>a+Number(r.facturado||0),0);
-      lines.push(["","","","TOTALES",String(totalU).replace(".",","),totalF.toFixed(2).replace(".",",")].map(csvCell).join(";"));
+      lines.push(["","","TOTALES",String(totalU).replace(".",","),totalF.toFixed(2).replace(".",",")].map(csvCell).join(";"));
       downloadBlob(`informe_articulos_${currentCriteria.desde||"inicio"}_${currentCriteria.hasta||"fin"}.csv`,"\uFEFF"+lines.join("\r\n"),"text/csv;charset=utf-8");
       return NOC.App.alertMessage("Exportación finalizada",`${currentRows.length} artículo(s) exportados a CSV.`,"success");
     }
@@ -2452,9 +2430,9 @@ NOC.Informes=(()=>{
 
     if(c.report==="articulos"){
       const totalU=currentRows.reduce((a,r)=>a+Number(r.unidades||0),0), totalF=currentRows.reduce((a,r)=>a+Number(r.facturado||0),0);
-      const cols=[["articulo","Modelo"],["sku","SKU"],["tipo","Tipo"],["fabrica","Fábrica"]].filter(([k])=>k==="articulo"||currentRows.some(r=>r[k]));
+      const cols=[["articulo","Modelo"],["tipo","Tipo"],["fabrica","Fábrica"]];
       const body=currentRows.map(r=>`<tr>${cols.map(([k])=>`<td>${NOC.App.esc(r[k]||"—")}</td>`).join("")}<td class="n">${Number(r.unidades).toLocaleString("es-ES")}</td><td class="n">${NOC.App.money(r.facturado)}</td></tr>`).join("");
-      w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Informe de artículos</title><style>@page{size:A4 landscape;margin:12mm}body{font:11px Arial,sans-serif;color:#171717}.brand{font-weight:bold;letter-spacing:2px}h1{font-size:22px;margin:6px 0}.meta{color:#555}.metrics{display:flex;gap:32px;border-block:1px solid #bbb;padding:12px 0;margin:16px 0}.metrics strong{display:block;font-size:20px}table{width:100%;border-collapse:collapse}thead{display:table-header-group}tr{break-inside:avoid}th,td{padding:6px;border-bottom:1px solid #ddd;text-align:left}th{background:#eee}.n{text-align:right}tfoot{display:table-row-group;font-weight:bold}</style></head><body><div class="brand">NOC THE BRAND</div><h1>Informe de artículos</h1><p class="meta">${NOC.App.esc(c.origenEtiqueta||"")} · ${c.desde?dateEs(c.desde):"Inicio"} a ${c.hasta?dateEs(c.hasta):"Fin"} · ${c.vista==="tallas"?"Por tallas":c.vista==="canal"?"Por modelo y canal":"Por modelo"}${c.tipo?" · "+NOC.App.esc(c.tipo):""}${c.fabrica?" · "+NOC.App.esc(c.fabrica):""}</p><div class="metrics"><div>Modelos<strong>${new Set(currentRows.map(r=>r.modelo||r.articulo)).size}</strong></div><div>Unidades netas<strong>${totalU}</strong></div><div>Importe líneas<strong>${NOC.App.money(totalF)}</strong></div></div><p>Mayorista: pedidos ${NOC.App.money(currentRows.reduce((a,r)=>a+Number(r.pedido||0),0))} · Web y directa: facturas ${NOC.App.money(currentRows.reduce((a,r)=>a+Number(r.venta||0),0))}. Sin impuestos ni portes. Líneas sin detalle excluidas: ${c.sinDetalle||0}.</p><table><thead><tr>${cols.map(([,l])=>`<th>${l}</th>`).join("")}<th class="n">Unidades netas</th><th class="n">Importe líneas</th></tr></thead><tbody>${body}</tbody><tfoot><tr><td colspan="${cols.length}">TOTALES</td><td class="n">${totalU}</td><td class="n">${NOC.App.money(totalF)}</td></tr></tfoot></table><script>window.onload=()=>window.print();</script></body></html>`);
+      w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Informe de artículos</title><style>@page{size:A4 landscape;margin:12mm}body{font:11px Arial,sans-serif;color:#171717}.brand{font-weight:bold;letter-spacing:2px}h1{font-size:22px;margin:6px 0}.meta{color:#555}.metrics{display:flex;gap:32px;border-block:1px solid #bbb;padding:12px 0;margin:16px 0}.metrics strong{display:block;font-size:20px}table{width:100%;border-collapse:collapse}thead{display:table-header-group}tr{break-inside:avoid}th,td{padding:6px;border-bottom:1px solid #ddd;text-align:left}th{background:#eee}.n{text-align:right}tfoot{display:table-row-group;font-weight:bold}</style></head><body><div class="brand">NOC THE BRAND</div><h1>Informe de artículos</h1><p class="meta">${NOC.App.esc(c.origenEtiqueta||"")} · ${c.desde?dateEs(c.desde):"Inicio"} a ${c.hasta?dateEs(c.hasta):"Fin"} · ${c.vista==="tallas"?"Por tallas":c.vista==="canal"?"Por modelo y canal":"Por modelo"}${c.tipo?" · "+NOC.App.esc(c.tipo):""}${c.fabrica?" · "+NOC.App.esc(c.fabrica):""}</p><div class="metrics"><div>Artículos lanzados (todos los canales)<strong>${c.lanzados??"—"}</strong></div><div>Modelos vendidos<strong>${new Set(currentRows.filter(r=>!r.sinDetalle).map(r=>r.modelo||r.articulo)).size}</strong></div><div>Unidades netas<strong>${totalU}</strong></div><div>Facturado sin IVA<strong>${NOC.App.money(totalF)}</strong></div></div><p>Facturas de los canales seleccionados. Sin impuestos ni portes. Líneas sin detalle identificable incluidas: ${c.sinDetalle||0}.</p><table><thead><tr>${cols.map(([,l])=>`<th>${l}</th>`).join("")}<th class="n">Unidades netas</th><th class="n">Facturado sin IVA</th></tr></thead><tbody>${body}</tbody><tfoot><tr><td colspan="${cols.length}">TOTALES</td><td class="n">${totalU}</td><td class="n">${NOC.App.money(totalF)}</td></tr></tfoot></table><script>window.onload=()=>window.print();</script></body></html>`);
       return w.document.close();
     }
 

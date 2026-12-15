@@ -84,17 +84,7 @@ NOC.DashboardInteractivo=(()=>{
   const invoiceAllowed=r=>state.channel==='todos'||(state.channel==='particulares'?clients.get(String(r.cliente_id))==='particular':clients.has(String(r.cliente_id))&&clients.get(String(r.cliente_id))!=='particular');
   const articleById=new Map(data.articulos.map(a=>[String(a.id),a]));
   // Clasificación por catálogo o por descripción histórica, sin alterar registros.
-  const classify=r=>{
-   const explicit=norm(r.tipo_articulo_web);
-   if(explicit==='ropa'||explicit==='complementos')return explicit;
-   const type=norm(articleById.get(String(r.articulo_id))?.tipo_articulo);
-   if(type==='ropa')return 'ropa';
-   if(type==='complementos'||type==='complemento')return 'complementos';
-   const d=norm(r.descripcion);
-   if(/(?:^|\b)(calc(?:etin|\.)|calcetines|panuelo|panuelos|collar|collares|pulsera|bolso|gorra|pendiente|accesorio|bufanda|cinturon)(?:\b|\.)/.test(d))return 'complementos';
-   if(/^(cami(?:seta|sa|\.)?\b|sud(?:adera|\.)?\b|vest(?:ido|\.)?\b|blazer\b|short\b|pantalon\b|jersey\b|falda\b|chaqueta\b|abrigo\b|top\b|camisa\b)/.test(d))return 'ropa';
-   return null;
-  };
+  const classify=r=>NOC.ArticleMetrics.classify(r,articleById);
   const typeAllowed=id=>{const type=norm(articleById.get(String(id))?.tipo_articulo);return state.types.has(type==='complemento'?'complementos':type)};
   const lineAllowed=r=>state.types.has(classify(r));
   const isShipping=r=>r.es_envio===true||r.es_envio==='true';
@@ -126,7 +116,7 @@ NOC.DashboardInteractivo=(()=>{
   for(const r of data.gastos){const g=group.get(yq(year(r.fecha),quarter(r.fecha)));if(g)g.gastos+=Number(r.cantidad||0)}
   for(const r of data.articulos){const y=Number(r.anio),m=Number(r.mes),q=m>=1&&m<=12?Math.ceil(m/3):0;const g=group.get(yq(y,q));if(g&&typeAllowed(r.id))g.modelos++}
   const invoiceDate=new Map([...invoices.values()].map(f=>[String(f.id),fechaFactura(f)]));
-  for(const r of data.lineas){if(isShipping(r)||!lineAllowed(r))continue;const d=invoiceDate.get(String(r.factura_id));if(!d)continue;const g=group.get(yq(year(d),quarter(d)));if(g)g.unidades+=Number(r.cantidad||0)}
+  for(const r of data.lineas){if(isShipping(r)||!lineAllowed(r))continue;const d=invoiceDate.get(String(r.factura_id));if(!d)continue;const g=group.get(yq(year(d),quarter(d)));if(g)g.unidades+=NOC.ArticleMetrics.quantity(r)}
   for(const g of group.values())g.resultado=g.facturado-g.gastos;
   const records=[...group.values()];
   const sums=Object.fromEntries(ms.map(m=>[m,records.reduce((s,r)=>s+r[m],0)]));
