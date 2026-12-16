@@ -19,7 +19,7 @@ NOC.Proformas=(()=>{
  // Cache por ejercicio: las consultas se limitan al año elegido.
  const pfCache=new Map();
  const pfCacheAt=new Map();
- const pfYearNow=String(new Date().getFullYear());
+ const pfYearNow=String(NOC.FechaMadrid.year());
  let pfLoadedYear=pfYearNow;
  let pfLoading=null;
  const pfAvailableYears=()=>Array.from({length:Math.max(3,Number(pfYearNow)-2024+1)},(_,i)=>String(Number(pfYearNow)-i));
@@ -354,19 +354,16 @@ NOC.Proformas=(()=>{
  }
  async function proximoNumeroProformaVisible(){
    try{
-     const {data,error}=await NOC.API.db().from("proformas").select("numero").order("created_at",{ascending:false}).limit(250);
-     if(error)throw error;
-     const year=new Date().getFullYear();
-     const nums=(data||[]).map(x=>String(x.numero||""));
-     let best=0,prefix=`PF${year}-`;
-     nums.forEach(n=>{
-       const m=n.match(new RegExp(`^PF${year}-(\\d+)$`));
-       if(m)best=Math.max(best,Number(m[1]||0));
-     });
-     if(best>0)return `${prefix}${String(best+1).padStart(4,"0")}`;
-     const any=nums.find(n=>/^PF\d{4}-\d+$/.test(n));
-     if(any){const m=any.match(/^(PF\d{4}-)(\d+)$/);return `${m[1]}${String(Number(m[2])+1).padStart(m[2].length,"0")}`}
-     return `${prefix}0001`;
+     const year=NOC.FechaMadrid.year();
+     const prefix=`PF${year}-`;
+     const data=await fetchAllPages(()=>NOC.API.db().from("proformas").select("numero").like("numero",prefix+"%").order("id",{ascending:true}));
+     let best=0;
+     for(const row of data){
+       const n=String(row.numero||"");
+       const suffix=n.slice(prefix.length);
+       if(n.startsWith(prefix)&&/^\d+$/.test(suffix))best=Math.max(best,Number(suffix));
+     }
+     return `${prefix}${String(best+1).padStart(4,"0")} (orientativo)`;
    }catch(e){return "Próximo número"}
  }
  function ensureClientPickerCss(){
@@ -769,7 +766,7 @@ function taxFor(c){
  async function facturar(id){
   NOC.App.showProgress("Generando factura…","Comprobando estado y aplicando numeración NOC / WEB");
   try{
-    const data=await NOC.API.rpc("facturar_proforma_atomica_v406",{p_proforma_id:id,p_fecha_factura:(pfRows.find(x=>String(x.id)===String(id))?.fecha||NOC.App.today())});
+    const data=await NOC.API.rpc("facturar_proforma_atomica_v406",{p_proforma_id:id,p_fecha_factura:NOC.App.today()});
     NOC.App.hideProgress();
     const numero=Array.isArray(data)?data[0]?.numero_factura:data?.numero_factura;
     pfCache.clear();
@@ -814,7 +811,7 @@ function taxFor(c){
     const p=seleccionadas[i];NOC.App.updateProgress("Facturando proformas…",`${i+1} de ${seleccionadas.length} · ${p.numero||""}`);
     if(String(p.estado||"").trim().toLowerCase()!=="enviada"){bloqueadas++;continue}
     try{
-      const data=await NOC.API.rpc("facturar_proforma_atomica_v406",{p_proforma_id:p.id,p_fecha_factura:(p.fecha||NOC.App.today())});
+      const data=await NOC.API.rpc("facturar_proforma_atomica_v406",{p_proforma_id:p.id,p_fecha_factura:NOC.App.today()});
       const numero=Array.isArray(data)?data[0]?.numero_factura:data?.numero_factura;
       facturadas++;creadas.push(`${p.numero} → ${numero||"Factura creada"}`);
     }catch(e){const msg=String(e?.message||e||"");if(/cancelad|facturada|estado enviada/i.test(msg))bloqueadas++;else{console.error(e);errores++}}

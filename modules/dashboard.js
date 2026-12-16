@@ -58,11 +58,11 @@ NOC.Dashboard=(()=>{
       const data=await fetchAll(()=>NOC.API.db().from("facturas").select("id,fecha,fecha_operacion"));
       years=[...new Set((data||[]).map(r=>Number(operationDate(r).slice(0,4))).filter(y=>Number.isFinite(y)&&y>0))].sort((a,b)=>b-a);
     }catch(e){
-      years=[new Date().getFullYear()];
+      years=[NOC.FechaMadrid.year()];
     }
-    if(!years.length)years=[new Date().getFullYear()];
+    if(!years.length)years=[NOC.FechaMadrid.year()];
 
-    const current=years[0]||new Date().getFullYear();
+    const current=years[0]||NOC.FechaMadrid.year();
     document.getElementById(containerId).innerHTML=`
       <div class="dashboard-shell">
         <div class="card dashboard-filter-card">
@@ -156,7 +156,7 @@ NOC.Dashboard=(()=>{
     document.querySelectorAll(".dash-semester-field").forEach(e=>e.style.display=p==="semester"?"":"none");
     document.querySelectorAll(".dash-custom-field").forEach(e=>e.style.display=p==="custom"?"":"none");
     if(p==="custom"){
-      const y=years[0]||new Date().getFullYear();
+      const y=years[0]||NOC.FechaMadrid.year();
       document.getElementById("dashFrom").value=`${y}-01-01`;
       document.getElementById("dashTo").value=`${y}-12-31`;
     }

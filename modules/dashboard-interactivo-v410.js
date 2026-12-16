@@ -25,11 +25,11 @@ NOC.DashboardInteractivo=(()=>{
    const names=['facturas','proformas','gastos','articulos','lineas','clientes'];const errors=[];
    results.forEach((r,i)=>{data[names[i]]=r.status==='fulfilled'?r.value:[];if(r.status==='rejected')errors.push(names[i]+': '+String(r.reason?.message||r.reason));});
    state.loaded=true;
-   const ys=new Set([new Date().getFullYear()]);
+   const ys=new Set([NOC.FechaMadrid.year()]);
    ['facturas','proformas','gastos'].forEach(k=>data[k].forEach(r=>{const fecha=k==='facturas'?fechaFactura(r):r.fecha;if(year(fecha)>2000)ys.add(year(fecha))}));
    data.articulos.forEach(r=>{if(Number(r.anio)>2000)ys.add(Number(r.anio))});
    const years=[...ys].sort((a,b)=>b-a);
-   if(!state.years.size)state.years.add(new Date().getFullYear());
+   if(!state.years.size)state.years.add(NOC.FechaMadrid.year());
    root.innerHTML=`<section id="nocInteractive" class="noc-interactive"><div class="noc-hero" id="nocHero"><div class="noc-kicker">NOC THE BRAND</div><h1>Gestión NOC</h1><p>Selecciona periodos e indicadores para comparar resultados.</p></div>
     ${errors.length?`<div class="noc-warning">Algunos datos no se han podido consultar: ${esc(errors.join(' · '))}. Los indicadores correspondientes pueden estar incompletos.</div>`:''}
     <div class="noc-controls"><div class="noc-period-row"><div><strong>Años</strong><div class="noc-pills" id="nocYears">${years.map(y=>pill('year',y,y,state.years.has(y))).join('')}</div></div>

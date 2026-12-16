@@ -5,8 +5,8 @@ NOC.Informes=(()=>{
   let currentReport=localStorage.getItem("noc_current_report")||"comercial";
   let articuloCatalogo=[];
 
-  function isoToday(){return new Date().toISOString().slice(0,10)}
-  function firstOfMonth(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-01`}
+  function isoToday(){return NOC.FechaMadrid.today()}
+  function firstOfMonth(){return NOC.FechaMadrid.today().slice(0,7)+"-01"}
   function dateEs(iso){
     if(!iso)return"";
     const [y,m,d]=String(iso).split("-");
@@ -693,7 +693,7 @@ NOC.Informes=(()=>{
 
   async function generarClientesInactivos(){
     const meses=Math.max(1,Number(document.getElementById("cliRepMesesInactivo")?.value||6));
-    const limite=restarMesesISO(new Date().toISOString().slice(0,10),meses);
+    const limite=restarMesesISO(NOC.FechaMadrid.today(),meses);
 
     NOC.App.showProgress("Generando informe…",`Clientes sin compras en ${meses} meses`);
     try{
@@ -1092,7 +1092,7 @@ NOC.Informes=(()=>{
       }
       anos=[...years].sort().reverse();
     }catch(e){NOC.App.alertMessage("Error al consultar ejercicios",String(e.message||e),"error");return;}
-    if(!anos.length)anos=[String(new Date().getFullYear())];
+    if(!anos.length)anos=[String(NOC.FechaMadrid.year())];
     document.getElementById("reportFilters").innerHTML=`
       <h2>Informe Modelo 347 · Operaciones con terceros</h2>
       <p class="muted">Muestra las tiendas cuyo total anual facturado supera 3.005,06 € (impuestos incluidos), con desglose por trimestre y detalle de facturas. La fecha de operación permite conciliar con Facturas; verifica el criterio fiscal antes de declarar.</p>

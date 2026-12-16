@@ -2,7 +2,7 @@ window.NOC=window.NOC||{};
 NOC.Dashboard=(()=>{
   const LEGACY_DASHBOARD=NOC.Dashboard||{};
   const MESES=["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
-  let year=new Date().getFullYear(), period="year", cache=null, showChart=false, availableYears=[];
+  let year=NOC.FechaMadrid.year(), period="year", cache=null, showChart=false, availableYears=[];
 
   const esc=s=>NOC.App.esc(s), money=n=>NOC.App.money(Number(n||0));
   async function all(table,select="*"){
@@ -70,7 +70,7 @@ NOC.Dashboard=(()=>{
     ]);
     cache={facturas,proformas,lineas};
     availableYears=[...new Set([...facturas.map(x=>Number(fdate(x).slice(0,4))),...proformas.map(x=>Number(String(x.fecha||"").slice(0,4)))].filter(y=>Number.isInteger(y)&&y>=1900&&y<=2100))].sort((a,b)=>b-a);
-    if(!availableYears.includes(year))year=availableYears[0]||new Date().getFullYear();
+    if(!availableYears.includes(year))year=availableYears[0]||NOC.FechaMadrid.year();
     paint();
   }
   function paint(){
