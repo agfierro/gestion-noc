@@ -379,183 +379,64 @@ NOC.Informes=(()=>{
 
 
 
+  let cliCatalog=[];
+  async function cliPages(table,select){
+    const rows=[];for(let i=0;;i+=500){const {data,error}=await NOC.API.db().from(table).select(select).order('id',{ascending:true}).range(i,i+499);if(error)throw error;rows.push(...(data||[]));if((data||[]).length<500)return rows;}
+  }
   async function drawClientesHistorialFilters(){
-    let clientes=[];
-    try{
-      clientes=await NOC.API.list("clientes",{select:"id,nombre_tienda,nombre,apellidos",order:"nombre_tienda",ascending:true});
-    }catch(e){}
-    document.getElementById("reportFilters").innerHTML=`
-      <h2>Informe de Clientes</h2>
-      <p class="muted">Consulta qué ha comprado o pedido un cliente en el periodo indicado. Elige Facturas o Proformas para no mezclar ambos orígenes.</p>
-      <form id="reportClientesHistorialForm" class="form-grid" onsubmit="event.preventDefault();NOC.Informes.generarClientesHistorial()">
-        <div class="field f4">
-          <label>Cliente</label>
-          <select id="cliHistCliente" required>
-            <option value="">Seleccionar cliente…</option>
-            ${(clientes||[]).map(c=>{
-              const nombre=c.nombre_tienda||[c.nombre,c.apellidos].filter(Boolean).join(" ")||"Sin nombre";
-              return `<option value="${NOC.App.esc(c.id)}">${NOC.App.esc(nombre)}</option>`;
-            }).join("")}
-          </select>
-        </div>
-        <div class="field f2"><label>Desde</label><input id="cliHistDesde" type="date" required></div>
-        <div class="field f2"><label>Hasta</label><input id="cliHistHasta" type="date" required></div>
-        <div class="field f2">
-          <label>Consultar</label>
-          <select id="cliHistTipo">
-            <option value="facturas">Facturas</option>
-            <option value="proformas">Proformas</option>
-          </select>
-        </div>
-        <div class="f2 noc-report-actions" style="align-items:end">
-          <button class="btn btn-primary noc-generate-report" type="submit">Generar informe</button>
-        </div>
-      </form>`;
-    prepararSelectoresBuscables(["cliHistCliente"]);
+    const box=document.getElementById('reportFilters');
+    try{cliCatalog=await cliPages('clientes','id,nombre_tienda,nombre,apellidos');}catch(e){box.textContent='Error al cargar clientes: '+e.message;return;}
+    cliCatalog.sort((a,b)=>cliName(a).localeCompare(cliName(b),'es'));
+    const y=Number(isoToday().slice(0,4));
+    box.innerHTML=`<h2>Informe de clientes</h2><p class="muted">Análisis comercial · facturación neta y pedidos por separado.</p><form class="form-grid" onsubmit="event.preventDefault();NOC.Informes.generarClientesHistorial()">
+    <div class="field f2"><label>Ejercicio</label><select id="cliYear" onchange="NOC.Informes.cliPeriod()">${Array.from({length:Math.max(1,y-2023)},(_,i)=>`<option>${y-i}</option>`).join('')}<option value="custom">Personalizado</option></select></div>
+    <div class="field f2"><label>Periodo</label><select id="cliQuarter" onchange="NOC.Informes.cliPeriod()"><option value="0">Año completo</option>${[1,2,3,4].map(q=>`<option value="${q}">${q}º trimestre</option>`).join('')}</select></div>
+    <div class="field f2"><label>Desde</label><input id="cliHistDesde" type="date" required value="${y}-01-01"></div><div class="field f2"><label>Hasta</label><input id="cliHistHasta" type="date" required value="${isoToday()}"></div>
+    <div class="field f2"><label>Tipo de cliente</label><select id="cliType" onchange="NOC.Informes.cliChoices()"><option value="all">Todos</option><option value="may">Mayoristas</option><option value="part">Particulares</option></select></div>
+    <div class="field f2"><label>Selección</label><select id="cliMode" onchange="NOC.Informes.cliChoices()"><option value="all">Todos los clientes</option><option value="pick">Elegir uno o varios</option></select></div>
+    <div class="field f12" id="cliPick" style="display:none"><label>Buscar y marcar clientes</label><input id="cliSearch" placeholder="Buscar tienda…" oninput="NOC.Informes.cliSearch()"><div id="cliOptions" style="max-height:180px;overflow:auto;border:1px solid #ddd;border-radius:8px;padding:8px"></div></div>
+    <div class="f12 noc-report-actions"><button class="btn btn-primary noc-generate-report" type="submit">Generar informe</button></div></form>`;
+    cliChoices();
   }
-
+  function cliName(c){return c.nombre_tienda||[c.nombre,c.apellidos].filter(Boolean).join(' ')||'Sin nombre';}
+  function cliEligible(c){const t=document.getElementById('cliType').value,p=normalizarBusqueda(c.nombre_tienda)==='particular';return t==='all'||(t==='part'?p:!p);}
+  function cliChoices(){const pick=document.getElementById('cliPick');pick.style.display=document.getElementById('cliMode').value==='pick'?'':'none';document.getElementById('cliOptions').innerHTML=cliCatalog.filter(cliEligible).map(c=>`<label style="display:flex;align-items:center;gap:8px;padding:5px"><input type="checkbox" value="${NOC.App.esc(c.id)}">${NOC.App.esc(cliName(c))}</label>`).join('');cliSearch();}
+  function cliSearch(){const q=normalizarBusqueda(document.getElementById('cliSearch').value);document.querySelectorAll('#cliOptions label').forEach(l=>l.style.display=normalizarBusqueda(l.textContent).includes(q)?'flex':'none');}
+  function cliPeriod(){const y=Number(document.getElementById('cliYear').value),q=Number(document.getElementById('cliQuarter').value);if(!y)return;const m=q?(q-1)*3+1:1,end=q?q*3:12;const a=`${y}-${String(m).padStart(2,'0')}-01`,b=`${y}-${String(end).padStart(2,'0')}-${new Date(y,end,0).getDate()}`;document.getElementById('cliHistDesde').value=a;document.getElementById('cliHistHasta').value=a<=isoToday()&&b>isoToday()?isoToday():b;}
+  function cliPrev(s){const [y,m,d]=s.split('-').map(Number);return `${y-1}-${String(m).padStart(2,'0')}-${String(Math.min(d,new Date(y-1,m,0).getDate())).padStart(2,'0')}`;}
   async function generarClientesHistorial(){
-    const clienteId=document.getElementById("cliHistCliente").value;
-    const clienteSel=document.getElementById("cliHistCliente");
-    const cliente=clienteSel?.options[clienteSel.selectedIndex]?.textContent||"";
-    const desde=document.getElementById("cliHistDesde").value;
-    const hasta=document.getElementById("cliHistHasta").value;
-    const tipo=document.getElementById("cliHistTipo").value;
-    if(!clienteId||!desde||!hasta)return NOC.App.alertMessage("Faltan datos","Selecciona cliente y ambas fechas.","error");
-    if(desde>hasta)return NOC.App.alertMessage("Periodo incorrecto","La fecha de inicio no puede ser posterior a la fecha fin.","error");
-
-    const esFactura=tipo==="facturas";
-    const tablaDocs=esFactura?"facturas":"proformas";
-    const tablaLineas=esFactura?"lineas_factura":"lineas_proforma";
-    const fk=esFactura?"factura_id":"proforma_id";
-    const etiqueta=esFactura?"Facturas":"Proformas";
-    NOC.App.showProgress("Generando informe…",`${cliente} · ${etiqueta}`);
-
+    const desde=document.getElementById('cliHistDesde').value,hasta=document.getElementById('cliHistHasta').value;
+    const picked=document.getElementById('cliMode').value==='pick',ids=new Set([...document.querySelectorAll('#cliOptions input:checked')].map(e=>e.value));
+    const clients=cliCatalog.filter(c=>cliEligible(c)&&(!picked||ids.has(String(c.id))));
+    if(!desde||!hasta||desde>hasta||!clients.length)return NOC.App.alertMessage('Filtros incorrectos','Selecciona clientes y un periodo válido.','error');
+    NOC.App.showProgress('Generando informe…','Analizando clientes y documentos');
     try{
-      const docs=[];
-      for(let offset=0;;offset+=500){
-        let qDocs=NOC.API.db().from(tablaDocs).select(esFactura
-          ?"id,numero,fecha,fecha_operacion,fecha_expedicion,base_imponible,iva,recargo,total"
-          :"id,numero,fecha,estado,base_imponible,iva,recargo,total").eq("cliente_id",clienteId);
-        if(esFactura)qDocs=qDocs.or(`and(fecha_operacion.gte.${desde},fecha_operacion.lte.${hasta}),and(fecha_operacion.is.null,fecha.gte.${desde},fecha.lte.${hasta})`);
-        else qDocs=qDocs.gte("fecha",desde).lte("fecha",hasta).neq("estado","Cancelada");
-        const {data,error}=await qDocs.order("id",{ascending:true}).range(offset,offset+499);
-        if(error)throw error;
-        docs.push(...(data||[]).map(d=>esFactura?({...d,fecha:d.fecha_operacion||d.fecha}):d));
-        if((data||[]).length<500)break;
-      }
-      docs.sort((a,b)=>String(a.fecha).localeCompare(String(b.fecha))||String(a.numero).localeCompare(String(b.numero)));
-      const ids=docs.map(d=>d.id),lineas=[];
-      for(let i=0;i<ids.length;i+=100){
-        for(let offset=0;;offset+=500){
-          const {data,error}=await NOC.API.db().from(tablaLineas)
-            .select(`id,${fk},articulo_id,descripcion,precio_unitario,cantidad,descuento,tallaje,orden,es_envio`)
-            .in(fk,ids.slice(i,i+100)).eq("es_envio",false).order("id",{ascending:true}).range(offset,offset+499);
-          if(error)throw error;
-          lineas.push(...(data||[]));if((data||[]).length<500)break;
-        }
-      }
-
-      const docsMap=new Map((docs||[]).map(d=>[String(d.id),d]));
-      currentRows=lineas.map(l=>{
-        const d=docsMap.get(String(l[fk]))||{};
-        const cantidad=Number(l.cantidad||0),precio=Number(l.precio_unitario||0),descuento=Number(l.descuento||0);
-        return {
-          fecha:d.fecha||"",
-          documento:d.numero||"",
-          estado:esFactura?"":(d.estado||""),
-          articulo:l.descripcion||"",
-          tallaje:l.tallaje||"",
-          cantidad,precio,descuento,
-          importe:Math.round((precio*cantidad*(1-descuento/100)+Number.EPSILON)*100)/100
-        };
-      }).sort((a,b)=>String(a.fecha).localeCompare(String(b.fecha))||String(a.documento).localeCompare(String(b.documento),"es",{numeric:true})||String(a.articulo).localeCompare(String(b.articulo),"es"));
-
-      currentCriteria={
-        report:"clientes_historial",clienteId,cliente,desde,hasta,tipo,etiqueta,
-        docs:docs||[],orden:"fecha",dir:"asc"
-      };
-      NOC.App.hideProgress();
-      drawClientesHistorialResult();
-    }catch(e){
-      NOC.App.hideProgress();
-      NOC.App.alertMessage("Error al generar informe","No se ha podido obtener el historial del cliente. "+(e.message||e),"error");
-    }
+      const [fs,ps,ls,pl,arts]=await Promise.all([cliPages('facturas','id,numero,fecha,fecha_operacion,cliente_id,proforma_id,base_imponible'),cliPages('proformas','id,numero,fecha,cliente_id,estado,base_imponible'),cliPages('lineas_factura','id,factura_id,articulo_id,descripcion,cantidad,precio_unitario,descuento,es_envio,tipo_articulo_web'),cliPages('lineas_proforma','id,proforma_id,articulo_id,descripcion,cantidad,precio_unitario,descuento,es_envio'),cliPages('articulos','id,nombre_producto,tipo_articulo')]);
+      const prevD=cliPrev(desde),prevH=cliPrev(hasta),inRange=(d,a,b)=>d>=a&&d<=b,linked=new Set(fs.map(f=>f.proforma_id).filter(Boolean)),catalog=new Map(arts.map(a=>[String(a.id),a]));
+      const groups=(arr,key)=>{const m=new Map();for(const x of arr){const k=x[key];if(!m.has(k))m.set(k,[]);m.get(k).push(x);}return m;};
+      const fm=groups(fs,'cliente_id'),pm=groups(ps,'cliente_id'),lm=groups(ls,'factura_id'),plm=groups(pl,'proforma_id');
+      const sum=a=>a.reduce((s,x)=>s+Number(x.base_imponible||0),0),fd=f=>f.fecha_operacion||f.fecha;
+      currentRows=clients.map(c=>{
+        const history=(fm.get(c.id)||[]).filter(f=>fd(f)<=hasta),allP=(pm.get(c.id)||[]).filter(p=>normalizarBusqueda(p.estado)!=='cancelada');
+        const f=history.filter(x=>inRange(fd(x),desde,hasta)),p=allP.filter(x=>inRange(x.fecha,desde,hasta)),prev=history.filter(x=>inRange(fd(x),prevD,prevH));
+        const purchases=history.filter(x=>Number(x.base_imponible)>0).map(fd).sort(),prior=prev.some(x=>Number(x.base_imponible)>0),active=f.some(x=>Number(x.base_imponible)>0),models=new Map(),monthly={};let units=0,ordered=0,unknown=0,ropa=0,complementos=0;
+        for(const x of p)for(const l of plm.get(x.id)||[])if(!l.es_envio)ordered+=NOC.ArticleMetrics.quantity(l);
+        for(const x of f){const month=fd(x).slice(0,7);monthly[month]=(monthly[month]||0)+Number(x.base_imponible||0);for(const l of lm.get(x.id)||[]){if(l.es_envio)continue;const cat=NOC.ArticleMetrics.classify(l,catalog),a=catalog.get(String(l.articulo_id));if(!l.articulo_id&&!l.tipo_articulo_web&&!cat){unknown++;continue;}const q=NOC.ArticleMetrics.quantity(l),name=modeloArticulo(a?.nombre_producto||l.descripcion||'Sin descripción'),key=a?.id||normalizarBusqueda(name);units+=q;if(cat==='ropa')ropa+=q;if(cat==='complementos')complementos+=q;const old=models.get(key)||{name,units:0};old.units+=q;models.set(key,old);}}
+        const base=sum(f),previous=sum(prev),first=purchases[0]||'',last=purchases.at(-1)||'';
+        return {id:c.id,name:cliName(c),base,previous,variation:previous>0?(base-previous)/previous*100:null, invoices:f.length,orders:p.length,orderBase:sum(p),pending:sum(p.filter(x=>!linked.has(x.id)&&normalizarBusqueda(x.estado)!=='facturada')),units,ordered,unknown,ropa,complementos,models:models.size,first,last,active,status:active?(first>=desde?'Nuevo':'Repite'):prior?'Sin compra en periodo':'Sin actividad',monthly, favorites:[...models.values()].sort((a,b)=>b.units-a.units),docs:picked&&clients.length===1?[...f.map(x=>({...x,fecha:fd(x),tipo:'Factura'})),...p.map(x=>({...x,tipo:'Proforma'}))]:[]};
+      }).sort((a,b)=>b.base-a.base);
+      currentCriteria={report:'clientes_historial',modern:true,desde,hasta,prevD,prevH,orden:'base',dir:'desc'};drawClientesHistorialResult();
+    }catch(e){NOC.App.alertMessage('Error al generar informe',e.message||String(e),'error');}finally{NOC.App.hideProgress();}
   }
-
-  function clienteHistValue(r,key){
-    return {
-      fecha:r.fecha||"",documento:r.documento||"",estado:r.estado||"",articulo:r.articulo||"",tallaje:r.tallaje||"",
-      cantidad:Number(r.cantidad||0),precio:Number(r.precio||0),descuento:Number(r.descuento||0),importe:Number(r.importe||0)
-    }[key];
+  const cliCols=[['name','Cliente'],['base','Facturado neto'],['previous','Periodo anterior'],['variation','Variación %'],['invoices','Facturas'],['orders','Proformas'],['orderBase','Base proformas'],['pending','Pendiente'],['units','Uds. facturadas'],['ordered','Uds. pedidas'],['models','Modelos'],['last','Última compra'],['status','Actividad']];
+  function cliFormat(r,k){const v=r[k];if(['base','previous','orderBase','pending'].includes(k))return NOC.App.money(v);if(k==='variation')return v==null?'—':v.toFixed(1)+'%';if(k==='last')return dateEs(v)||'—';return String(v??'—');}
+  function ordenarClientesHistorial(k){if(!cliCols.some(x=>x[0]===k))return;const c=currentCriteria;c.dir=c.orden===k&&c.dir==='desc'?'asc':'desc';c.orden=k;currentRows.sort((a,b)=>(c.dir==='asc'?1:-1)*(typeof a[k]==='number'&&typeof b[k]==='number'?a[k]-b[k]:String(a[k]??'').localeCompare(String(b[k]??''),'es',{numeric:true})));drawClientesHistorialResult();}
+  function cliContent(){const c=currentCriteria,rows=currentRows,esc=NOC.App.esc,money=NOC.App.money,sum=k=>rows.reduce((s,r)=>s+Number(r[k]||0),0),one=rows.length===1,r=rows[0];const metrics=[['Facturación neta',money(sum('base'))],['Periodo anterior',money(sum('previous'))],['Proformas válidas',money(sum('orderBase'))],['Pendiente de facturar',money(sum('pending'))],['Facturas',sum('invoices')],['Proformas',sum('orders')],['Unidades facturadas identificadas',sum('units')],['Unidades pedidas',sum('ordered')],['Clientes con compra',rows.filter(x=>x.active).length],['Clientes nuevos',rows.filter(x=>x.status==='Nuevo').length],['Clientes que repiten',rows.filter(x=>x.status==='Repite').length],['Sin compra frente al periodo anterior',rows.filter(x=>x.status==='Sin compra en periodo').length]];if(one)metrics.push(['Modelos identificados',r.models],['Base media por factura',money(r.invoices?r.base/r.invoices:0)],['Primera compra registrada',dateEs(r.first)||'—'],['Última compra',dateEs(r.last)||'—']);
+    const table=(headers,body)=>`<div class="table-wrap report-table-wrap"><table class="report-table"><thead><tr>${headers.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`;
+    const months={};for(const x of rows)for(const [k,v] of Object.entries(x.monthly))months[k]=(months[k]||0)+v;
+    return `<div class="article-report-metrics">${metrics.map(([k,v])=>`<div class="dash-metric-card"><div class="dash-metric-label">${esc(k)}</div><div class="dash-metric-value">${esc(String(v))}</div></div>`).join('')}</div><p class="muted">Base imponible neta, fecha de operación. Proformas no canceladas. Unidades sin portes; ${sum('unknown')} líneas de factura sin detalle identificable excluidas de unidades y modelos. Ropa: ${sum('ropa')} uds. · Complementos: ${sum('complementos')} uds. · Particular identifica la ficha técnica, no compradores individuales.</p><h3>Evolución mensual</h3>${table(['Mes','Facturado neto'],Object.entries(months).sort().map(([k,v])=>`<tr><td>${esc(k)}</td><td>${money(v)}</td></tr>`).join(''))}<h3>${one?'Resumen del cliente':'Comparativa de clientes'}</h3>${table(cliCols.map(([k,l])=>`<span class="sortable-th" onclick="NOC.Informes.ordenarClientesHistorial('${k}')">${l} ${c.orden===k?(c.dir==='desc'?'↓':'↑'):'↕'}</span>`),rows.map(x=>`<tr>${cliCols.map(([k])=>`<td>${esc(cliFormat(x,k))}</td>`).join('')}</tr>`).join(''))}${one?`<h3>Modelos comprados</h3>${table(['Modelo','Unidades netas'],r.favorites.map(x=>`<tr><td>${esc(x.name)}</td><td>${x.units}</td></tr>`).join(''))}<h3>Documentos</h3>${table(['Tipo','Número','Fecha operación','Estado','Base'],r.docs.sort((a,b)=>a.fecha.localeCompare(b.fecha)).map(x=>`<tr><td>${x.tipo}</td><td>${esc(x.numero)}</td><td>${dateEs(x.fecha)}</td><td>${esc(x.estado||'—')}</td><td>${money(x.base_imponible)}</td></tr>`).join(''))}`:''}`;
   }
-
-  function ordenarClientesHistorial(key){
-    if(!currentCriteria||currentCriteria.report!=="clientes_historial")return;
-    if(currentCriteria.orden===key)currentCriteria.dir=currentCriteria.dir==="asc"?"desc":"asc";
-    else{currentCriteria.orden=key;currentCriteria.dir="asc"}
-    const numeric=["cantidad","precio","descuento","importe"].includes(key);
-    currentRows=[...currentRows].sort((a,b)=>{
-      const av=clienteHistValue(a,key),bv=clienteHistValue(b,key);
-      const cmp=numeric?Number(av)-Number(bv):String(av??"").localeCompare(String(bv??""),"es",{numeric:true,sensitivity:"base"});
-      return currentCriteria.dir==="desc"?-cmp:cmp;
-    });
-    drawClientesHistorialResult();
-  }
-
-  function drawClientesHistorialResult(){
-    const box=document.getElementById("reportResult"),c=currentCriteria;
-    const docs=Array.isArray(c.docs)?c.docs:[];
-    const t=totals(docs);
-    const unidades=currentRows.reduce((a,r)=>a+Number(r.cantidad||0),0);
-    const importeArticulos=currentRows.reduce((a,r)=>a+Number(r.importe||0),0);
-    const esFactura=c.tipo==="facturas";
-    const cols=[
-      ["fecha","Fecha",""],["documento",esFactura?"Factura":"Proforma",""],["articulo","Artículo",""],
-      ["tallaje","Tallaje",""],["cantidad","Uds.","num"],["precio","Precio","num"],["descuento","Dto. %","num"],["importe","Importe","num"]
-    ];
-    if(!esFactura)cols.splice(2,0,["estado","Estado",""]);
-
-    box.style.display="";
-    box.innerHTML=`
-      <div class="report-head">
-        <div>
-          <div class="report-brand">NOC THE BRAND</div>
-          <h2 style="margin:2px 0 5px">Cliente · ${NOC.App.esc(c.cliente)}</h2>
-          <div class="muted">${c.etiqueta} · ${dateEs(c.desde)} a ${dateEs(c.hasta)}${!esFactura?" · Proformas canceladas excluidas":""}</div>
-        </div>
-        <div class="toolbar-right"><button class="btn" onclick="NOC.Informes.exportCsv()">Exportar CSV</button><button class="btn btn-primary" onclick="NOC.Informes.imprimir()">Imprimir / Guardar PDF</button></div>
-      </div>
-
-      ${c.sinDetalle?`<p class="muted">${c.sinDetalle} líneas de factura sin artículo identificado excluidas del informe.</p>`:""}
-      <div class="article-report-metrics">
-        <div class="dash-metric-card"><div class="dash-metric-label">${esFactura?"Facturas":"Proformas"}</div><div class="dash-metric-value">${docs.length}</div></div>
-        <div class="dash-metric-card"><div class="dash-metric-label">Total documentos</div><div class="dash-metric-value">${NOC.App.money(t.total)}</div></div>
-        <div class="dash-metric-card"><div class="dash-metric-label">Unidades artículos</div><div class="dash-metric-value">${unidades.toLocaleString("es-ES")}</div></div>
-        <div class="dash-metric-card"><div class="dash-metric-label">Importe artículos</div><div class="dash-metric-value">${NOC.App.money(importeArticulos)}</div></div>
-      </div>
-
-      <h3 style="margin:20px 0 8px">Documentos</h3>
-      <div class="table-wrap report-table-wrap"><table class="report-table">
-        <thead><tr><th>Fecha</th><th>Nº ${esFactura?"factura":"proforma"}</th>${!esFactura?"<th>Estado</th>":""}<th class="num">Base</th><th class="num">IVA</th><th class="num">RE</th><th class="num">Total</th></tr></thead>
-        <tbody>${docs.map(d=>`<tr><td>${dateEs(d.fecha)}</td><td><strong>${NOC.App.esc(d.numero)}</strong></td>${!esFactura?`<td>${NOC.App.esc(d.estado||"")}</td>`:""}<td class="num">${NOC.App.money(d.base_imponible)}</td><td class="num">${NOC.App.money(d.iva)}</td><td class="num">${NOC.App.money(d.recargo)}</td><td class="num"><strong>${NOC.App.money(d.total)}</strong></td></tr>`).join("")||`<tr><td colspan="${esFactura?6:7}" class="empty">No hay ${c.etiqueta.toLowerCase()} para este cliente en el periodo seleccionado.</td></tr>`}</tbody>
-        ${docs.length?`<tfoot><tr class="report-total-row"><td colspan="${esFactura?2:3}"><strong>TOTALES</strong></td><td class="num"><strong>${NOC.App.money(t.base)}</strong></td><td class="num"><strong>${NOC.App.money(t.iva)}</strong></td><td class="num"><strong>${NOC.App.money(t.re)}</strong></td><td class="num"><strong>${NOC.App.money(t.total)}</strong></td></tr></tfoot>`:""}
-      </table></div>
-
-      <h3 style="margin:22px 0 8px">Artículos</h3>
-      <div class="table-wrap report-table-wrap"><table class="report-table">
-        <thead><tr>${cols.map(([k,l,cl])=>{const a=c.orden===k;return `<th class="sortable-th ${a?"sort-active":""} ${cl}" onclick="NOC.Informes.ordenarClientesHistorial('${k}')">${NOC.App.esc(l)} <span class="sort-mark">${a?(c.dir==="asc"?"↑":"↓"):"↕"}</span></th>`}).join("")}</tr></thead>
-        <tbody>${currentRows.map(r=>`<tr>${cols.map(([k])=>{
-          if(k==="fecha")return `<td>${dateEs(r.fecha)}</td>`;
-          if(k==="cantidad")return `<td class="num">${Number(r.cantidad||0).toLocaleString("es-ES")}</td>`;
-          if(k==="precio"||k==="importe")return `<td class="num">${NOC.App.money(r[k])}</td>`;
-          if(k==="descuento")return `<td class="num">${Number(r.descuento||0).toLocaleString("es-ES")}%</td>`;
-          return `<td>${NOC.App.esc(r[k]||"")}</td>`;
-        }).join("")}</tr>`).join("")||`<tr><td colspan="${cols.length}" class="empty">No hay artículos en los documentos del periodo.</td></tr>`}</tbody>
-      </table></div>`;
-    guardarEstadoInforme();
-    box.scrollIntoView({behavior:"smooth",block:"start"});
-  }
+  function drawClientesHistorialResult(){const box=document.getElementById('reportResult'),c=currentCriteria;if(!c.modern){box.style.display='none';return;}box.style.display='';box.innerHTML=`<div class="report-head"><div><div class="report-brand">NOC THE BRAND</div><h2>${currentRows.length===1?NOC.App.esc(currentRows[0].name):'Análisis comercial de clientes'}</h2><p class="muted">${dateEs(c.desde)} – ${dateEs(c.hasta)} · Comparación: ${dateEs(c.prevD)} – ${dateEs(c.prevH)}</p></div><div class="toolbar-right"><button class="btn" onclick="NOC.Informes.exportCsv()">Exportar CSV</button><button class="btn btn-primary" onclick="NOC.Informes.imprimir()">Imprimir / Guardar PDF</button></div></div>${cliContent()}`;}
 
   const clienteColumnDefs={
     tienda:{label:"Tienda"},
@@ -2240,6 +2121,8 @@ NOC.Informes=(()=>{
   }
 
   function exportCsv(){
+    if(currentCriteria?.modern){const c=currentCriteria;const rows=[["Desde",c.desde,"Hasta",c.hasta,"Comparación desde",c.prevD,"Hasta",c.prevH],cliCols.map(x=>x[1]),...currentRows.map(r=>cliCols.map(([k])=>{const v=r[k];return typeof v==='number'?String(v).replace('.',','):String(v??'').replace(/^[=+@-]/,"'$&");}))];downloadBlob(`clientes_${c.desde}_${c.hasta}.csv`,"\uFEFF"+rows.map(r=>r.map(csvCell).join(';')).join('\r\n'),'text/csv;charset=utf-8');return;}
+
     if(!currentCriteria||!currentRows.length)return NOC.App.alertMessage("Sin datos","No hay registros que exportar.","info");
     if(currentCriteria.report==="clientes_inactivos"){
       const cols=["tienda","ultimaProforma","fechaProforma","ultimaFactura"];
@@ -2368,6 +2251,7 @@ NOC.Informes=(()=>{
     const w=window.open("","_blank","width=1200,height=800");
     if(!w)return NOC.App.alertMessage("Ventana bloqueada","Permite ventanas emergentes para imprimir el informe.","error");
 
+    if(c.modern){w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Informe de clientes</title><style>@page{size:A4 landscape;margin:10mm}body{font:10px Arial;color:#171717}h1{font-size:22px}table{width:100%;border-collapse:collapse}th,td{padding:5px;border-bottom:1px solid #ddd;text-align:left}thead{display:table-header-group}tr{break-inside:avoid}.article-report-metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.dash-metric-card{border:1px solid #ddd;padding:8px;break-inside:avoid}.dash-metric-value{font-size:16px;font-weight:bold}</style></head><body><b>NOC THE BRAND</b><h1>Informe de clientes</h1><p>${dateEs(c.desde)} – ${dateEs(c.hasta)} · Comparación: ${dateEs(c.prevD)} – ${dateEs(c.prevH)}</p>${cliContent()}<script>window.onload=()=>window.print();</script></body></html>`);return w.document.close();}
     if(c.report==="clientes_inactivos"){
       const cols=["tienda","ultimaProforma","fechaProforma","ultimaFactura"];
       const th=cols.map(k=>`<th>${NOC.App.esc(clienteColumnDefs[k]?.label||k)}</th>`).join("");
@@ -2475,5 +2359,5 @@ NOC.Informes=(()=>{
   document.addEventListener("visibilitychange",()=>{if(document.hidden)guardarEstadoInforme()});
   window.addEventListener("pagehide",guardarEstadoInforme);
 
-  return{render,cambiarInforme,abrirCierresComerciales,guardarCierreComercial,generarComercial,generarComercialConEnvio,ordenarComercialResultado,generarVentas,actualizarOrigenesVentas,ordenarVentasResultado,generarProformas,limpiarProformas,ordenarProformasResultado,generarClientesHistorial,ordenarClientesHistorial,generarClientes,generarClientesInactivos,ordenarClientesResultado,ordenarClientesInactivos,actualizarVistaArticulos,generarArticulos,ordenarArticulosResultado,ordenarArticulosDetalleResultado,generarFiscal3000,ordenarFiscal3000Resultado,exportar347CsvSeparado,exportar347PdfSeparado,exportCsv,imprimir};
+  return{cliPeriod,cliChoices,cliSearch,render,cambiarInforme,abrirCierresComerciales,guardarCierreComercial,generarComercial,generarComercialConEnvio,ordenarComercialResultado,generarVentas,actualizarOrigenesVentas,ordenarVentasResultado,generarProformas,limpiarProformas,ordenarProformasResultado,generarClientesHistorial,ordenarClientesHistorial,generarClientes,generarClientesInactivos,ordenarClientesResultado,ordenarClientesInactivos,actualizarVistaArticulos,generarArticulos,ordenarArticulosResultado,ordenarArticulosDetalleResultado,generarFiscal3000,ordenarFiscal3000Resultado,exportar347CsvSeparado,exportar347PdfSeparado,exportCsv,imprimir};
 })();
