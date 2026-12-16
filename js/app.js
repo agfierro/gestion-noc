@@ -106,7 +106,7 @@ NOC.App=(()=>{
   function closeModal(){document.getElementById("modalRoot").innerHTML=""}
   function money(v){return new Intl.NumberFormat("es-ES",{style:"currency",currency:"EUR"}).format(Number(v||0))}
   function esc(s){return String(s??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[m]))}
-  function today(){return new Date().toISOString().slice(0,10)}
+  function today(){return NOC.FechaMadrid.today()}
   function openNewProforma(){show("proformas").then(()=>NOC.Proformas.openEditor())}
 
   function showProgress(message="Procesando…",detail=""){
